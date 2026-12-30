@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Facturero — esquema de base de datos para Supabase
 -- Pegar completo en: Supabase Dashboard > SQL Editor > New query > Run
--- Incluye todas las migraciones de supabase/migrations (hasta la 020): con este archivo alcanza.
+-- Incluye todas las migraciones de supabase/migrations (hasta la 021): con este archivo alcanza.
 -- Se puede ejecutar más de una vez: si la base ya está al día, no cambia nada; si es de una
 -- versión anterior, la actualiza. Los datos iniciales se cargan una sola vez.
 -- Al agregar una migración nueva, sumar acá también su versión final.
@@ -940,3 +940,20 @@ $$;
 
 revoke all on function public.historial_7_dias() from public, anon;
 grant execute on function public.historial_7_dias() to authenticated;
+
+-- Lo mismo por día de carga, que es lo que usa la app (migración 021)
+create or replace function public.cargados_7_dias()
+returns table (id uuid, dia date, fecha date, proveedor_id uuid, sucursal_id uuid, numero text, tipo text)
+language sql stable security definer set search_path = ''
+as $$
+  select c.id, (c.created_at at time zone 'America/Argentina/Buenos_Aires')::date,
+         c.fecha, c.proveedor_id, c.sucursal_id, c.numero, c.tipo
+  from public.comprobantes c
+  where c.created_at >= ((now() at time zone 'America/Argentina/Buenos_Aires')::date - 6)::timestamp
+                        at time zone 'America/Argentina/Buenos_Aires'
+    and ((select public.es_admin()) or c.sucursal_id = (select public.mi_sucursal()))
+  order by c.created_at desc, c.id;
+$$;
+
+revoke all on function public.cargados_7_dias() from public, anon;
+grant execute on function public.cargados_7_dias() to authenticated;

@@ -568,9 +568,4 @@ body[data-mode="NOTA_CREDITO"]{--fondo:var(--danger-bg); --ficha-acento:var(--da
 .yc-acc button{width:28px; height:26px; border:0; border-radius:5px; background:none; color:var(--muted); font-size:14px; line-height:1;}
 .yc-acc button:hover{background:var(--paper); color:var(--ink);}
 .yc-msg{padding:16px 0; font-size:13.5px; color:var(--muted);} .yc-msg.err{color:var(--danger);}
-.yc-pie{display:flex; flex-wrap:wrap; gap:6px 20px; padding-top:10px; border-top:1px solid var(--line); font-size:13.5px;}
-.yc-preg{display:block; margin:10px 0 8px; font-size:17px; font-weight:700;}
-.yc-inp{width:100%; padding:12px; border:1.5px solid var(--ink); border-radius:6px; background:var(--panel); color:var(--ink); font-size:16px;}
-.yc-res{margin-top:10px; padding:10px 12px; border-radius:6px; font-size:14px; line-height:1.55;}
-.yc-res.si{background:var(--facturado-bg); color:var(--facturado);} .yc-res.no{background:var(--paper);}
-.yc-sub{margin-top:18px; padding-bottom:4px; font-size:13px; color:var(--muted); font-weight:600;}
+.yc-fecha{margin-left:6px; font-size:12.5px;}
