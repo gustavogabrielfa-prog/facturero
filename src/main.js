@@ -48,7 +48,7 @@ let hoyDia = todayISO();   // si cambia (pasó la medianoche), se vacía
 let hist = [];
 let histLoaded = false;
 let histError = "";
-let histDia = "";          // día que se está mirando (ISO); "" = hoy
+let histMas = false;       // "Ver días anteriores" abierto
 let histSeq = 0;
 let provFilter = "todos";
 let busqueda = "";          // N° de comprobante, proveedor o importe a buscar (en todas las fechas)
@@ -299,7 +299,7 @@ async function onSession(session) {
     comprobantes = []; listLoaded = false; draft = null; editId = null; ultimoProveedorId = ""; ultimaFecha = ""; ventasLibro = null; ventasPV = {}; ventasDetectada = null; ventasSucursal = "";
     ventasHist = { ...ventasHist, rows: null, todas: null, compras: null, error: "" }; ventasManual = { ...ventasManual, sucursal: "", blanco: "", negro: "", iva: "" };
     busqueda = ""; busqResultados = null; arcaFilas = null; arcaRes = null; arcaComps = [];
-    hoy = []; hoyLoaded = false; hist = []; histLoaded = false; histError = ""; histDia = ""; histSeq++; clearTimeout(medianocheTimer);
+    hoy = []; hoyLoaded = false; hist = []; histLoaded = false; histError = ""; histMas = false; histSeq++; clearTimeout(medianocheTimer);
     render(); return;
   }
   if (prevUser === session.user.id && state.perfil) return; // refresh de token
@@ -713,8 +713,8 @@ function ultimos7() {
 const nombreDia = (iso, i) => (i === 0 ? "hoy" : i === 1 ? "ayer" : "el " + ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][new Date(iso + "T00:00:00").getDay()]);
 const diaMes = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
 const sucTexto = (id) => (esAdmin() ? `<span class="yc-suc">${esc(sucursalNombre(id).replace(/^Farmacia\s+/i, ""))}</span>` : "");
-const numFecha = (c) => `<div class="yc-num">${esc(c.numero)} <span class="yc-fecha">del ${diaMes(c.fecha)}</span>${ncTexto(c)}</div>`;   // número y fecha de la factura
-const ncTexto = (c) => (c.tipo === "NOTA_CREDITO" ? ` <span class="yc-nc">nota de crédito</span>` : "");
+/** Número y de qué día es la factura (o la nota de crédito). */
+const numFecha = (c) => `<div class="yc-num">${esc(c.numero)}<span class="yc-fecha${c.tipo === "NOTA_CREDITO" ? " nc" : ""}">${c.tipo === "NOTA_CREDITO" ? "nota de crédito" : "factura"} del <b>${diaMes(c.fecha)}</b></span></div>`;
 
 /** Lo cargado hoy: el único lugar de esta columna con importes. */
 function listaHoy() {
@@ -735,23 +735,25 @@ function listaDia(iso) {
     .sort((a, b) => proveedorNombre(a[0].proveedor_id).localeCompare(proveedorNombre(b[0].proveedor_id)))
     .map((g) => `<div class="yc-fila"><div class="yc-izq"><b>${esc(proveedorNombre(g[0].proveedor_id))}</b>${sucTexto(g[0].sucursal_id)}
       ${g.sort((a, b) => a.numero.localeCompare(b.numero)).map((c) => numFecha(c)).join("")}</div></div>`).join("")
-    || `<div class="yc-msg">Ese día no se cargó nada.</div>`;
+    || `<div class="yc-msg">No se cargó nada.</div>`;
 }
 
+/** Hoy y ayer siempre a la vista; los 5 días anteriores, con un solo toque (sin los días en que no se cargó nada). */
 function vistaDias() {
-  const dias = ultimos7(), i = Math.max(0, dias.indexOf(histDia)), iso = dias[i];
-  return `<div class="yc-nav"><button type="button" data-ir="${dias[i + 1] || ""}" ${i === 6 ? "disabled" : ""} aria-label="Día anterior">‹</button>
-      <div><b>Cargado ${nombreDia(iso, i)}</b> <span>${diaMes(iso)}</span></div>
-      <button type="button" data-ir="${dias[i - 1] || ""}" ${i === 0 ? "disabled" : ""} aria-label="Día siguiente">›</button></div>
-    <div class="yc-lista">${i === 0 ? listaHoy() : listaDia(iso)}</div>`;
+  const dias = ultimos7();
+  const bloque = (iso, i) => `<section class="yc"><h3>Cargado ${nombreDia(iso, i)} <span>${diaMes(iso)}</span></h3>${i === 0 ? listaHoy() : listaDia(iso)}</section>`;
+  const antes = dias.map((iso, i) => [iso, i]).slice(2).filter(([iso]) => hist.some((c) => c.dia === iso));
+  return bloque(dias[0], 0) + bloque(dias[1], 1)
+    + (histMas ? antes.map(([iso, i]) => bloque(iso, i)).join("") : "")
+    + (antes.length ? `<button type="button" class="yc-mas" id="ycMas" aria-expanded="${histMas}">${histMas ? "Ocultar días anteriores" : "Ver días anteriores"}</button>` : "");
 }
 
 /** Columna 3. No toca el formulario (no pisa lo que se está tipeando). */
 function renderHist() {
   const el = document.getElementById("cargados");
   if (!el) return;
-  el.innerHTML = `<div class="yc">${vistaDias()}</div>`;
-  el.querySelectorAll("[data-ir]").forEach((b) => b.addEventListener("click", () => { histDia = b.dataset.ir; renderHist(); }));
+  el.innerHTML = vistaDias();
+  document.getElementById("ycMas")?.addEventListener("click", () => { histMas = !histMas; renderHist(); document.getElementById("ycMas")?.focus({ preventScroll: true }); });
   el.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => corregirComprobante(b.dataset.edit)));
   el.querySelectorAll("[data-delhoy]").forEach((b) => b.addEventListener("click", async () => {
     if (await eliminarComprobante(b.dataset.delhoy)) { listLoaded = false; render(); }

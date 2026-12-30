@@ -28,7 +28,7 @@ Los permisos los aplica la base (RLS), no solo la interfaz.
 
 ## Historial de 7 días
 
-En la página de inicio (**Subir**), columna "Ya cargados", todos los usuarios ven un día a la vez, por **día de carga**, y con las flechas pasan a los 6 días anteriores.
+En la página de inicio (**Subir**), columna "Ya cargados", todos los usuarios ven siempre lo cargado hoy y ayer, y con "Ver días anteriores" lo de los otros 5 días. Va por **día de carga**.
 Hoy muestra importes; los otros días, solo proveedor, número y fecha de cada factura. Carga y gerente ven su sucursal; el administrador, todas.
 Requiere la migración [`021_cargados_7_dias.sql`](supabase/migrations/021_cargados_7_dias.sql).
 
