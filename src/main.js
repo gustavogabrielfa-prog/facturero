@@ -321,13 +321,13 @@ function render() {
 
   if (!configOk) { app.innerHTML = shell(pageNoConfig(), false); return; }
   if (state.booting) { app.innerHTML = shell(`<div class="loading">Cargando…</div>`, false); return; }
-  if (!state.session) { app.innerHTML = shell(pageLogin(), false); wireLogin(); return; }
+  if (!state.session) { app.innerHTML = portada(pageLogin()); wireLogin(); return; }
   if (state.bootError) { app.innerHTML = shell(pageError(state.bootError), true); wireShell(); return; }
   if (!state.perfil || (!esAdmin() && !state.perfil.sucursal_id)) {
     app.innerHTML = shell(pageSinSucursal(), true); wireShell(); return;
   }
   if (bloqueado) {
-    if (!document.getElementById("bloqueoForm")) { app.innerHTML = shell(pageBloqueo(), false); wireBloqueo(); }
+    if (!document.getElementById("bloqueoForm")) { app.innerHTML = portada(pageBloqueo()); wireBloqueo(); }
     return;
   }
 
@@ -372,19 +372,46 @@ function shell(bodyHtml, logged, tabs = false) {
       : sucursalNombre(state.perfil.sucursal_id)
     : "";
   return `
-  <div class="wrap${logged && (route === "listado" || route === "subir" || route === "proveedores" || route === "arca" || route === "ventas" || route === "resultados" || route === "copias") ? " ancho ruta-" + route : ""}">
-    <div class="pivote">
+  <div class="marco${tabs ? " ruta-" + route : ""}">
+    <div class="pivote"><div class="piv-in">
     <header class="top">
-      <div class="brand"><div class="brand-mark">F</div><div class="brand-name">Facturero</div></div>
+      <div class="brand">${MARCA}<div class="brand-name">Facturero</div></div>
       ${logged ? `<div class="top-right">
         ${badge ? `<div class="suc-badge">${esc(badge)}</div>` : ""}
-        <button class="linkbtn" id="btnLogout">Salir</button>
+        <button class="btn-salir" id="btnLogout">Salir</button>
       </div>` : ""}
     </header>
     ${tabs ? fichero() : ""}
-    </div>
+    </div></div>
+    <main class="wrap${tabs ? " ancho" : ""}">
     ${bodyHtml}
     <footer class="app-footer">Los datos se guardan en la nube (Supabase) y se comparten entre sucursales.</footer>
+    </main>
+  </div>`;
+}
+
+/** Marca: un ticket con la F. */
+const MARCA = `<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path class="marca-papel" d="M6 5a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v24.5l-3.33-2.4-3.34 2.4-3.33-2.4-3.33 2.4-3.34-2.4L6 29.5Z"/><path class="marca-f" d="M12.5 21V8.5h8M12.5 14.5h6"/></svg>`;
+
+/** Ingreso y bloqueo: el abanico de "ojos" del pavo real (los ojos de Argos) junto al formulario. */
+function portada(bodyHtml) {
+  const PASO = 14, abanico = [];
+  for (let fila = 7; fila >= 1; fila--) {
+    const radio = 74 + fila * 66 + fila * fila * 2.5, escala = (radio * PASO * Math.PI) / 180 / 76, corrida = fila % 2 ? 0 : PASO / 2;   // filas intercaladas
+    let ojos = "";
+    for (let ang = -98 + corrida; ang <= 98; ang += PASO)
+      ojos += `<g transform="rotate(${ang}) translate(0 ${-radio.toFixed(1)}) scale(${escala.toFixed(3)})"><path class="pl-tallo" d="M0 30V${(radio / escala).toFixed(0)}"/><ellipse class="pl-1" rx="31" ry="42"/><ellipse class="pl-2" cy="5" rx="22" ry="29"/><ellipse class="pl-3" cy="9" rx="16" ry="20"/><path class="pl-4" d="M0 25C-14 19-13 2-5 1c3 0 5 3 5 5 0-2 2-5 5-5 8 1 9 18-5 24Z"/></g>`;
+    abanico.push(`<g class="pl-fila" style="animation-delay:${(fila - 1) * 70}ms">${ojos}</g>`);
+  }
+  const plumas = abanico.join("");
+  return `
+  <div class="portada">
+    <div class="portada-arte">
+      <svg viewBox="-520 -600 1040 640" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${plumas}</svg></div>
+    <main class="portada-form"><div>
+      <div class="brand">${MARCA}<div class="brand-name">Facturero</div></div>
+      ${bodyHtml}
+    </div></main>
   </div>`;
 }
 
@@ -400,6 +427,16 @@ const ICONOS = {
   carpeta: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   descargar: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
   restaurar: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  pdf: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h8"/><path d="M8 17h5"/>',
+  importar: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  guardar: '<path d="M20 6 9 17l-5-5"/>',
+  editar: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  eliminar: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>',
+  copiar: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  candado: '<rect x="4" y="11" width="16" height="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  sucursal: '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M12 9v6M9 12h6"/>',
+  aviso: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
+  ajustes: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   excel: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h8"/><path d="M8 17h8"/><path d="M12 13v4"/>',
 };
 const icono = (n) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[n]}</svg>`;
@@ -465,8 +502,8 @@ function plegable(id, titulo, contenido, { resumen = "", abierto = false, clase 
     <div class="pleg-body">${contenido}</div>
   </details>`;
 }
-/** Explicación plegada ("ⓘ Cómo funciona"). */
-const info = (id, html, titulo = "ⓘ Cómo funciona") => plegable(id, titulo, `<div class="hint" style="margin:0;">${html}</div>`, { clase: "pleg-info" });
+/** Explicación plegada ("Cómo funciona"). */
+const info = (id, html, titulo = "Cómo funciona") => plegable(id, titulo, `<div class="hint" style="margin:0;">${html}</div>`, { clase: "pleg-info" });
 
 function wirePlegables(root = document) {
   root.querySelectorAll("details[data-pleg]").forEach((d) => d.addEventListener("toggle", () => {
@@ -478,7 +515,7 @@ function wirePlegables(root = document) {
 /* ---------- PÁGINAS SIMPLES ---------- */
 function pageNoConfig() {
   return `<div class="lock-wrap">
-    <div class="brand-mark">⚙️</div>
+    <div class="lock-ico">${icono("ajustes")}</div>
     <h1 class="serif">Falta configurar Supabase</h1>
     <p>Completá <code>VITE_SUPABASE_URL</code> y <code>VITE_SUPABASE_ANON_KEY</code> en el archivo <code>.env</code> y reiniciá <code>npm run dev</code>.</p>
   </div>`;
@@ -486,7 +523,7 @@ function pageNoConfig() {
 
 function pageLogin() {
   return `<div class="lock-wrap">
-    <div class="brand-mark">🔒</div>
+    <div class="lock-ico">${icono("candado")}</div>
     <h1 class="serif">Ingresar</h1>
     <p>Usá el usuario de tu sucursal o el de administrador.</p>
     <form id="loginForm">
@@ -532,7 +569,7 @@ function bloquear() {
 
 function pageBloqueo() {
   return `<div class="lock-wrap">
-    <div class="brand-mark">🔒</div>
+    <div class="lock-ico">${icono("candado")}</div>
     <h1 class="serif">Sesión bloqueada</h1>
     <p>Por seguridad se bloqueó después de ${MINUTOS_INACTIVIDAD} minutos sin uso. Ingresá tu contraseña para seguir.</p>
     <form id="bloqueoForm">
@@ -570,7 +607,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 function pageSinSucursal() {
   return `<div class="lock-wrap">
-    <div class="brand-mark">🏢</div>
+    <div class="lock-ico">${icono("sucursal")}</div>
     <h1 class="serif">Usuario sin sucursal</h1>
     <p>Tu usuario (${esc(state.session.user.email)}) todavía no tiene una sucursal asignada. Pedile al administrador que te la asigne en Supabase.</p>
   </div>`;
@@ -578,7 +615,7 @@ function pageSinSucursal() {
 
 function pageError(msg) {
   return `<div class="lock-wrap">
-    <div class="brand-mark">⚠️</div>
+    <div class="lock-ico">${icono("aviso")}</div>
     <h1 class="serif">No se pudieron cargar los datos</h1>
     <p>${esc(msg)}</p>
     <button class="btn" id="btnRetry">Reintentar</button>
@@ -604,11 +641,12 @@ function pageSubir() {
   return `
   <div class="pagehead">${editId
     ? `<h1 class="serif">Corregir comprobante</h1><p>Cambiá lo que haga falta y guardá. El comprobante se actualiza, no se duplica.</p>`
-    : `<h1 class="serif">Subir comprobante</h1><p>Cargá los datos del comprobante — sin adjuntar archivos.</p>`}</div>
+    : `<h1 class="serif">Subir comprobante</h1><p>Cargá los datos del comprobante, sin adjuntar archivos.</p>`}</div>
 
   <div class="trip trip3">
+  <div class="hoja">
   <section class="trip-col fija">
-  <div class="trip-h">1 · Comprobante</div>
+  <h2 class="trip-h"><span class="paso">1</span>Comprobante</h2>
   <div class="badge-group" id="grupoToggle">
     <button data-grupo="FACTURADO" class="${d.grupo === "FACTURADO" ? "active fact" : ""}">Facturado</button>
     <button data-grupo="NO_FACTURADO" class="${d.grupo === "NO_FACTURADO" ? "active nofact" : ""}">No facturado</button>
@@ -650,12 +688,13 @@ function pageSubir() {
     <div class="field"><label>Número de comprobante *</label><input type="text" id="f_numero" value="${esc(d.numero)}" placeholder="0001-00012345"><div id="dupAviso"></div></div>
   </div>
   ${d.tipo === "NOTA_CREDITO" ? `<div class="field"><label>Factura que afecta (opcional)</label><input type="text" id="f_facturaRef" value="${esc(d.facturaRef)}" placeholder="0001-00012345"></div>` : ""}
-  <div class="field"><label>Monto total *</label><input type="text" inputmode="decimal" autocomplete="off" class="monto" id="f_monto" value="${esc(d.monto)}" placeholder="0"></div>
+  <div class="field campo-total"><label for="f_monto">Monto total *</label><input type="text" inputmode="decimal" autocomplete="off" class="monto" id="f_monto" value="${esc(d.monto)}" placeholder="0"></div>
   </section>
 
   <section class="trip-col fija">
-  <div class="trip-h">2 · Impuestos y guardar</div>
-  <div class="section-label primera">IVA por alícuota — dejá en 0 la que no aplique (ej. medicamento exento)</div>
+  <h2 class="trip-h"><span class="paso">2</span>Impuestos y guardar</h2>
+  <div class="section-label primera">IVA por alícuota</div>
+  <div class="hint">Dejá en 0 la que no aplique (ej. medicamento exento).</div>
   <div class="grid-campos">${ivaField("iva21", "IVA 21%")}${ivaField("iva105", "IVA 10,5%")}${ivaField("iva27", "IVA 27%")}${ivaField("iva5", "IVA 5%")}${ivaField("iva25", "IVA 2,5%")}</div>
 
   <div class="section-label">Otros impuestos</div>
@@ -666,9 +705,10 @@ function pageSubir() {
   <button class="btn" id="btnGuardar" ${saving ? "disabled" : ""}>${saving ? "Guardando…" : editId ? "Guardar cambios" : "Guardar comprobante"}</button>
   ${editId ? `<button class="btn secondary" id="btnCancelarEdit" style="margin-top:10px;">Cancelar corrección</button>` : ""}
   </section>
+  </div>
 
   <section class="trip-col">
-  <div class="trip-h">3 · Ya cargados</div>
+  <h2 class="trip-h"><span class="paso">3</span>Ya cargados</h2>
   <div id="cargados"></div>
   </section>
   </div>
@@ -694,7 +734,7 @@ function tablaComprobantes(list, { conHora = false, delAttr = "data-del", iconos
       <td>${$(c, iva(c))}</td>
       <td>${$(c, c.iibb)}</td>
       ${puedeCorregir() ? `<td><div class="hoy-acc">${iconos
-        ? `<button class="btn secondary small ico" data-edit="${c.id}" title="Corregir" aria-label="Corregir">✎</button><button class="btn secondary small ico" ${delAttr}="${c.id}" title="Eliminar" aria-label="Eliminar">🗑</button>`
+        ? `<button class="btn secondary small ico" data-edit="${c.id}" title="Corregir" aria-label="Corregir">${icono("editar")}</button><button class="btn secondary small ico" ${delAttr}="${c.id}" title="Eliminar" aria-label="Eliminar">${icono("eliminar")}</button>`
         : `<button class="btn secondary small" data-edit="${c.id}">Corregir</button><button class="btn secondary small" ${delAttr}="${c.id}">Eliminar</button>`}</div></td>` : ""}
     </tr>`;
     }).join("")}</tbody>
@@ -722,7 +762,7 @@ function listaHoy() {
   if (!hoy.length) return `<div class="yc-msg">Todavía no se cargó nada hoy.</div>`;
   return hoy.map((c) => `<div class="yc-fila"><div class="yc-izq"><b>${esc(proveedorNombre(c.proveedor_id))}</b>${sucTexto(c.sucursal_id)}${numFecha(c)}</div>
     <div class="yc-imp">${fmtMoney(signo(c) * (Number(c.monto) || 0))}</div>
-    ${puedeCorregir() ? `<div class="yc-acc"><button type="button" data-edit="${c.id}" title="Corregir" aria-label="Corregir">✎</button><button type="button" data-delhoy="${c.id}" title="Eliminar" aria-label="Eliminar">✕</button></div>` : ""}</div>`).join("");
+    ${puedeCorregir() ? `<div class="yc-acc"><button type="button" data-edit="${c.id}" title="Corregir" aria-label="Corregir">${icono("editar")}</button><button type="button" data-delhoy="${c.id}" title="Eliminar" aria-label="Eliminar">${icono("eliminar")}</button></div>` : ""}</div>`).join("");
 }
 
 /** Lo cargado otro día: proveedor, números y fecha de cada factura, sin importes. */
@@ -1075,7 +1115,7 @@ function pageListado() {
 
   <div class="trip trip2">
   <section class="trip-col">
-  <div class="trip-h">1 · Período y totales</div>
+  <h2 class="trip-h">Período y totales</h2>
   <div class="panel mb16" style="padding:16px;">
     <div class="filters">
       ${[["hoy", "Hoy"], ["semana", "Esta semana"], ["mes", "Este mes"], ["año", "Este año"]].map(([r, l]) => {
@@ -1093,8 +1133,8 @@ function pageListado() {
     </div>` : ""}
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <button class="btn small" id="btnAplicar">Actualizar</button>
-      <button class="btn secondary small" id="btnGenPDF" ${listLoading ? "disabled" : ""}>📄 PDF del período</button>
-      <button class="btn secondary small" id="btnGenXls" ${listLoading ? "disabled" : ""}>📊 Excel del período</button>
+      <button class="btn secondary small" id="btnGenPDF" ${listLoading ? "disabled" : ""}>${icono("pdf")}PDF del período</button>
+      <button class="btn secondary small" id="btnGenXls" ${listLoading ? "disabled" : ""}>${icono("excel")}Excel del período</button>
     </div>
     <div class="alcance-actual">Mostrando: <b>${desde === hasta ? fmtDate(desde) : `${fmtDate(desde)} al ${fmtDate(hasta)}`}</b> · <b>${esc(esGerente()
       ? sucursalNombre(state.perfil.sucursal_id) : sucursalFilter === "todas" ? "Todas las sucursales" : sucursalNombre(sucursalFilter))}</b></div>
@@ -1109,7 +1149,7 @@ function pageListado() {
   </section>
 
   <section class="trip-col">
-  <div class="trip-h">2 · Más información</div>
+  <h2 class="trip-h">Más información</h2>
   ${listLoading ? cargando : `
   ${plegable("lis-impuestos", "Impuestos del período", `
     <div class="hint" style="margin-top:0;">Para cotejar con tu contador o ARCA.</div>
@@ -1144,7 +1184,7 @@ function pageListado() {
   </div>
 
   <section class="comp-full">
-  <div class="trip-h">3 · Comprobantes</div>
+  <h2 class="trip-h">Comprobantes</h2>
   ${listLoading ? "" : `<div class="lis-filtros">
     <div class="filters" style="margin:0;">
       <button data-filter="todos" class="${listFilter === "todos" ? "active" : ""}">Todos</button>
@@ -1172,8 +1212,8 @@ function pageListado() {
   </div>
   </section>
 
-  ${esAdmin() ? plegable("lis-herramientas", "🛠 Herramientas del administrador", `
-  <div class="hint" style="margin-top:0;">Duplicados, otros tributos e importar. Las copias de seguridad están en la pestaña 🛟 Copias.</div>
+  ${esAdmin() ? plegable("lis-herramientas", `${icono("ajustes")}Herramientas del administrador`, `
+  <div class="hint" style="margin-top:0;">Duplicados, otros tributos e importar. Las copias de seguridad están en la pestaña Copias.</div>
 
   ${seccionDuplicados()}
 
@@ -1181,7 +1221,7 @@ function pageListado() {
 
   <div class="section-label">Migrar datos de la versión anterior</div>
   <div class="filters">
-    <button id="btnImport">📤 Importar copia de seguridad (.json)</button>
+    <button id="btnImport">${icono("importar")}Importar copia de seguridad (.json)</button>
     <input type="file" id="importFile" accept="application/json" style="display:none;">
   </div>
   <div class="hint">Subí las copias descargadas desde el Facturero anterior (una por sucursal). Los comprobantes repetidos se ignoran.</div>`,
@@ -1202,7 +1242,7 @@ function seccionTributos() {
     </tr>`).join("")}</table>` : `<div class="loading" style="padding:16px;">No hay tributos cargados.</div>`}
   </div>
   <div class="provrow mb16">
-    <input type="text" id="tribNuevo" placeholder="Ej: Tasa de seguridad e higiene" style="flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:4px; background:var(--panel); color:var(--ink);">
+    <input type="text" id="tribNuevo" placeholder="Ej: Tasa de seguridad e higiene" class="campo">
     <button id="btnTribAdd" type="button">+ Agregar</button>
   </div>
   ${quitados.length ? `<div class="hint">Quitados (los comprobantes viejos los conservan): ${quitados.map((t) => `${esc(t.nombre)} <button class="linkbtn" data-tribtoggle="${t.id}">Reactivar</button>`).join(" · ")}</div>` : ""}`;
@@ -1375,7 +1415,7 @@ function pageArca() {
 
   <div class="trip trip2">
   <section class="trip-col">
-  <div class="trip-h">1 · Archivo de ARCA</div>
+  <h2 class="trip-h"><span class="paso">1</span>Archivo de ARCA</h2>
   <div class="panel mb16" style="padding:16px;">
     <ol class="arca-pasos">
       <li>Entrá a <b>ARCA</b> con la clave fiscal y abrí <b>Mis Comprobantes → Recibidos</b>.</li>
@@ -1384,8 +1424,8 @@ function pageArca() {
     </ol>
     <input type="file" id="arcaFile" accept=".csv,.txt,.xlsx,.xls" style="display:none;">
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-      <button class="btn small" id="btnArcaFile">📤 Subir archivo de ARCA</button>
-      ${arcaFilas ? `<button class="btn secondary small" id="btnArcaRecomparar" ${arcaCargando ? "disabled" : ""}>↻ Volver a comparar</button>` : ""}
+      <button class="btn small" id="btnArcaFile">${icono("importar")}Subir archivo de ARCA</button>
+      ${arcaFilas ? `<button class="btn secondary small" id="btnArcaRecomparar" ${arcaCargando ? "disabled" : ""}>${icono("restaurar")}Volver a comparar</button>` : ""}
     </div>
     ${arcaArchivo ? `<div class="hint" style="margin-top:10px;">Archivo: <b>${esc(arcaArchivo)}</b> · ${arcaFilas.length} comprobantes${res ? ` · del ${fmtDate(res.desde)} al ${fmtDate(res.hasta)}` : ""}</div>` : ""}
     ${arcaError ? `<div class="dup-aviso err" style="margin-top:10px;">${esc(arcaError)}</div>` : ""}
@@ -1394,7 +1434,7 @@ function pageArca() {
   </section>
 
   <section class="trip-col">
-  <div class="trip-h">2 · Resultado</div>
+  <h2 class="trip-h"><span class="paso">2</span>Resultado</h2>
   ${arcaCargando ? `<div class="loading">Comparando…</div>` : !res ? `<div class="empty-state panel">Subí el archivo de ARCA para ver la comparación.</div>` : `
   <div class="arca-kpis">
     ${tarjeta(res.ok.length, "Coinciden", "ok")}
@@ -1405,20 +1445,20 @@ function pageArca() {
   </div>
   ${res.provSinCuit.length ? `<div class="dup-aviso warn">Estos proveedores no tienen CUIT y no se pueden comparar: ${res.provSinCuit.map((id) => esc(proveedorNombre(id))).join(", ")}. Cargales el CUIT en Proveedores.</div>` : ""}
   <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
-    <button class="btn small" id="btnArcaPdf">📄 Informe PDF de diferencias</button>
-    <button class="btn secondary small" id="btnArcaCsv">📊 Descargar Excel (CSV)</button>
+    <button class="btn small" id="btnArcaPdf">${icono("pdf")}Informe PDF de diferencias</button>
+    <button class="btn secondary small" id="btnArcaCsv">${icono("excel")}Descargar Excel (CSV)</button>
   </div>`}
   </section>
   </div>
 
   ${res && !arcaCargando ? `
   <section class="comp-full">
-    <div class="trip-h">3 · Detalle</div>
-    <div class="section-label primera">⚠️ Diferencia de importe (${res.dif.length})</div>${tablaArca(res.dif, "dif")}
-    <div class="section-label">⚠️ Número cargado distinto (${res.revisar.length})</div>${tablaArca(res.revisar, "revisar")}
-    <div class="section-label">❌ En ARCA y sin cargar en Facturero (${res.falta.length})</div>${tablaArca(res.falta, "falta")}
-    <div class="section-label">❓ Cargados como facturados y no están en ARCA (${res.noArca.length})</div>${tablaArca(res.noArca, "noArca")}
-    <details class="herramientas"><summary>✅ Coinciden (${res.ok.length})</summary>${tablaArca(res.ok, "ok")}</details>
+    <h2 class="trip-h"><span class="paso">3</span>Detalle</h2>
+    <div class="section-label primera"><i class="punto warn"></i>Diferencia de importe (${res.dif.length})</div>${tablaArca(res.dif, "dif")}
+    <div class="section-label"><i class="punto warn"></i>Número cargado distinto (${res.revisar.length})</div>${tablaArca(res.revisar, "revisar")}
+    <div class="section-label"><i class="punto err"></i>En ARCA y sin cargar en Facturero (${res.falta.length})</div>${tablaArca(res.falta, "falta")}
+    <div class="section-label"><i class="punto err"></i>Cargados como facturados y no están en ARCA (${res.noArca.length})</div>${tablaArca(res.noArca, "noArca")}
+    <details class="herramientas"><summary><i class="punto ok"></i>Coinciden (${res.ok.length})</summary>${tablaArca(res.ok, "ok")}</details>
   </section>` : ""}
   `;
 }
@@ -1464,16 +1504,16 @@ function pageVentas() {
 
   <div class="trip trip2">
   <section class="trip-col">
-  <div class="trip-h">1 · Libro de IVA Ventas (PDF)</div>
+  <h2 class="trip-h">Libro de IVA Ventas (PDF)</h2>
   <div class="panel mb16" style="padding:16px;">
     ${info("ven-pdf-info", `<ol class="arca-pasos" style="margin:0;">
       <li>En el sistema de la farmacia sacá el <b>Libro de IVA Ventas</b> del período en <b>PDF</b>.</li>
       <li>Arrastralo al recuadro de abajo (o tocalo para elegirlo). Se lee en tu navegador: el archivo no se guarda.</li>
       <li>Elegí <b>Blanco</b> o <b>Negro</b> para cada punto de venta y tocá <b>Guardar</b>.</li>
-    </ol>`, "ⓘ Cómo se sube el PDF")}
+    </ol>`, "Cómo se sube el PDF")}
     <input type="file" id="ventasFile" accept=".pdf,application/pdf" style="display:none;">
     <button type="button" class="dropzone${ventasCargando ? " cargando" : ""}" id="ventasDrop" ${ventasCargando ? "disabled" : ""}>
-      <span class="dropzone-ico">📄</span>
+      <span class="dropzone-ico">${icono("pdf")}</span>
       <span class="dropzone-txt">${ventasCargando ? "Leyendo el PDF…" : "<b>Arrastrá el PDF acá</b><br>o tocá para elegirlo"}</span>
     </button>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px;">
@@ -1495,7 +1535,7 @@ function pageVentas() {
     ${ventasError ? `<div class="dup-aviso err" style="margin-top:10px;">${esc(ventasError)}</div>` : ""}
   </div>
 
-  ${L ? `<div class="trip-h">2 · Puntos de venta</div>
+  ${L ? `<h2 class="trip-h">Puntos de venta</h2>
   <div class="panel mb16" style="padding:12px 16px;">
     ${pvs.map((p) => `<div class="pv-row">
       <div class="pv-info"><b>Punto de venta ${esc(p.pv)}</b><small>${p.n} comprobantes${p.nc ? ` (${p.nc} N. crédito)` : ""} · ${fmtMoney(p.total)}</small></div>
@@ -1509,26 +1549,26 @@ function pageVentas() {
   </section>
 
   <section class="trip-col">
-  <div class="trip-h">3 · Resultado</div>
+  <h2 class="trip-h">Resultado</h2>
   ${!L ? `<div class="empty-state panel">Subí el PDF de ventas para ver blanco y negro.</div>`
     : !r ? `<div class="empty-state panel">Falta elegir Blanco o Negro en los puntos de venta.</div>` : `
-  ${resultadoVentas(r, { pdf: "btnVentasPdf", xls: "btnVentasXls", extra: `<button class="btn small" id="btnVentasGuardar" ${ventasGuardando ? "disabled" : ""}>${ventasGuardando ? "Guardando…" : "💾 Guardar en Facturero"}</button>` })}
+  ${resultadoVentas(r, { pdf: "btnVentasPdf", xls: "btnVentasXls", extra: `<button class="btn small" id="btnVentasGuardar" ${ventasGuardando ? "disabled" : ""}>${ventasGuardando ? "Guardando…" : `${icono("guardar")}Guardar en Facturero`}</button>` })}
   <div class="hint" style="margin-top:0;">Al guardar se registran los totales por día y punto de venta (no el PDF)${ventasSucursal ? ` en <b>${esc(sucursalNombre(ventasSucursal))}</b>` : ". Elegí la sucursal arriba"}. Si ese período ya estaba guardado, se reemplaza.</div>`}
   </section>
   </div>
 
   <section class="comp-full">
-  <div class="trip-h">4 · Carga manual</div>
+  <h2 class="trip-h">Carga manual</h2>
   ${cargaManualHtml()}
   </section>
 
   <section class="comp-full">
-  <div class="trip-h">5 · Historial guardado</div>
+  <h2 class="trip-h">Historial guardado</h2>
   ${historialVentasHtml()}
   </section>
 
   <section class="comp-full">
-  <div class="trip-h">6 · Ventas vs compras</div>
+  <h2 class="trip-h">Ventas vs compras</h2>
   ${quedoHtml()}
   ${comparativoHtml()}
   </section>
@@ -1549,8 +1589,8 @@ function resultadoVentas(r, { pdf, xls, extra = "", id = "ven" }) {
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
     ${extra}
-    <button class="btn ${extra ? "secondary " : ""}small" id="${pdf}">📄 Informe PDF</button>
-    <button class="btn secondary small" id="${xls}">📊 Excel</button>
+    <button class="btn ${extra ? "secondary " : ""}small" id="${pdf}">${icono("pdf")}Informe PDF</button>
+    <button class="btn secondary small" id="${xls}">${icono("excel")}Excel</button>
   </div>
   ${plegable(id + "-detalle", "IVA, gráfico y día por día", `
   <div class="ventas-iva">IVA débito (blanco): <b>${fmtMoney(r.t.ivaBlanco)}</b> · Neto gravado <b>${fmtMoney(r.t.netoBlanco)}</b> · Exento <b>${fmtMoney(r.t.exentoBlanco)}</b>${r.t.ncBlanco || r.t.ncNegro ? ` · Notas de crédito: blanco <b>${fmtMoney(r.t.ncBlanco)}</b>, negro <b>${fmtMoney(r.t.ncNegro)}</b> (ya restadas)` : ""}</div>
@@ -1769,8 +1809,8 @@ function comparativoHtml() {
     <div class="kpi ${foco.dif >= 0 ? "kpi-pos" : "kpi-neg"}"><div class="kpi-label">${foco.dif >= 0 ? "Vendiste en blanco de más" : "Te falta vender en blanco"}</div><div class="kpi-value">${fmtMoney(Math.abs(foco.dif))}</div><div class="total-sub">ventas − compras</div></div>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-    <button class="btn small" id="btnCmpPdf">📄 PDF ventas vs compras</button>
-    <button class="btn secondary small" id="btnCmpXls">📊 Excel</button>
+    <button class="btn small" id="btnCmpPdf">${icono("pdf")}PDF ventas vs compras</button>
+    <button class="btn secondary small" id="btnCmpXls">${icono("excel")}Excel</button>
   </div>
   ${plegable("cmp-iva", "IVA y compras en negro", `<div class="ventas-iva" style="margin-bottom:0;">Posición de IVA: débito (ventas) <b>${fmtMoney(foco.ivaDebito)}</b> − crédito (compras) <b>${fmtMoney(foco.ivaCredito)}</b> = <b>${fmtMoney(Math.abs(foco.saldoIva))}</b> ${foco.saldoIva >= 0 ? "a pagar" : "a favor"}
     · En negro: ventas <b>${fmtMoney(foco.ventasNegro)}</b>, compras <b>${fmtMoney(foco.comprasNegro)}</b>
@@ -1833,7 +1873,7 @@ function cargaManualHtml() {
       <div class="field"><label>Ventas en negro</label><input type="text" inputmode="decimal" autocomplete="off" class="monto" id="vmNegro" value="${esc(m.negro)}" placeholder="0"></div>
       <div class="field"><label>IVA de lo blanco (opcional)</label><input type="text" inputmode="decimal" autocomplete="off" class="monto" id="vmIva" value="${esc(m.iva)}" placeholder="0"></div>
     </div>
-    <button class="btn small" id="btnVmGuardar" ${m.guardando ? "disabled" : ""}>${m.guardando ? "Guardando…" : "💾 Guardar ventas del día"}</button>
+    <button class="btn small" id="btnVmGuardar" ${m.guardando ? "disabled" : ""}>${m.guardando ? "Guardando…" : `${icono("guardar")}Guardar ventas del día`}</button>
     <div style="margin-top:10px;">${info("ven-manual-info", "Si ese día ya estaba cargado a mano, se reemplaza. Los días que vinieron del PDF del sistema no se pueden pisar a mano.")}</div>
   </div>
   ${lista.length ? plegable("ven-manual-lista", "Días cargados a mano en el período", `<div class="hoy-wrap"><table class="data-table">
@@ -1841,7 +1881,7 @@ function cargaManualHtml() {
     <tbody>${lista.map((g) => `<tr>
       <td>${fmtDate(g.fecha)} <span class="nc-tag manual-tag">manual</span></td>${esGerente() ? "" : `<td>${sucursalTag(g.sucursal_id)}</td>`}
       <td class="fact">${fmtMoney(g.blanco)}</td><td class="nofact">${fmtMoney(g.negro)}</td><td>${fmtMoney(g.iva)}</td>
-      <td><div class="hoy-acc"><button class="btn secondary small ico" data-vmedit="${g.sucursal_id}|${g.fecha}" title="Corregir" aria-label="Corregir">✎</button><button class="btn secondary small ico" data-vmdel="${g.sucursal_id}|${g.fecha}" title="Eliminar" aria-label="Eliminar">🗑</button></div></td>
+      <td><div class="hoy-acc"><button class="btn secondary small ico" data-vmedit="${g.sucursal_id}|${g.fecha}" title="Corregir" aria-label="Corregir">${icono("editar")}</button><button class="btn secondary small ico" data-vmdel="${g.sucursal_id}|${g.fecha}" title="Eliminar" aria-label="Eliminar">${icono("eliminar")}</button></div></td>
     </tr>`).join("")}</tbody>
   </table></div>`, { resumen: `${lista.length} ${lista.length === 1 ? "día" : "días"}` }) : ""}`;
 }
@@ -1947,11 +1987,11 @@ function calcularResultados(foco = er.suc) {
 
 function pageResultados() {
   return `
-  ${esAdmin() ? `<div class="copia-top"><button class="btn secondary small" data-copiatodo>⬇ Descargar todo (Excel)</button></div>` : ""}
+  ${esAdmin() ? `<div class="copia-top"><button class="btn secondary small" data-copiatodo>${icono("descargar")}Descargar todo (Excel)</button></div>` : ""}
   <div class="pagehead"><h1 class="serif">Estado de resultados</h1><p>Ventas menos el costo de ventas (facturas en blanco y en negro) menos los gastos operativos, mes por mes${esGerente() ? " de " + esc(sucursalNombre(state.perfil.sucursal_id)) : " y por sucursal"}.</p></div>
 
   <section class="comp-full">
-  <div class="trip-h">1 · Período y sucursal</div>
+  <h2 class="trip-h">Período y sucursal</h2>
   <div class="panel mb16" style="padding:16px;">
     <div class="filters">${[["año", "Este año"], ["añoAnt", "Año anterior"], ["tres", "Últimos 3 meses"], ["mes", "Este mes"], ["mesAnt", "Mes anterior"]].map(([k, l]) => `<button data-errango="${k}">${l}</button>`).join("")}</div>
     <div class="row2">
@@ -1967,12 +2007,12 @@ function pageResultados() {
   </section>
 
   <section class="comp-full">
-  <div class="trip-h">2 · Resultado</div>
+  <h2 class="trip-h">Resultado</h2>
   <div id="erBox">${resultadosHtml()}</div>
   </section>
 
   <section class="comp-full">
-  <div class="trip-h">3 · Gastos operativos</div>
+  <h2 class="trip-h">Gastos operativos</h2>
   ${gastosHtml()}
   </section>`;
 }
@@ -2059,10 +2099,10 @@ function resultadosHtml() {
     </tbody>
   </table></div>`)}
   <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-    <button class="btn small" id="btnErPdf">📄 Estado de resultados PDF</button>
-    <button class="btn secondary small" id="btnErXls">📊 Excel</button>
+    <button class="btn small" id="btnErPdf">${icono("pdf")}Estado de resultados PDF</button>
+    <button class="btn secondary small" id="btnErXls">${icono("excel")}Excel</button>
   </div>
-  ${info("er-info", `Las compras del mes se toman como costo de ventas: si ese mes se compró mucho para stock (o se vendió stock viejo), el resultado del mes se mueve aunque el negocio no haya cambiado. Mirá varios meses juntos para ver la tendencia. Cada sucursal tiene sus propios gastos operativos.`, "ⓘ Cómo se calcula")}`;
+  ${info("er-info", `Las compras del mes se toman como costo de ventas: si ese mes se compró mucho para stock (o se vendió stock viejo), el resultado del mes se mueve aunque el negocio no haya cambiado. Mirá varios meses juntos para ver la tendencia. Cada sucursal tiene sus propios gastos operativos.`, "Cómo se calcula")}`;
 }
 
 function datosResultados() {
@@ -2147,7 +2187,7 @@ function gastosHtml() {
     return `<input type="text" inputmode="decimal" autocomplete="off" class="monto gx-celda${bloq ? " gx-bloq" : ""}" data-gxcat="${esc(c.nombre)}" data-gxmes="${m}" data-f="${f}" data-c="${i}" value="${v ? esc(montoTexto(v)) : ""}" placeholder="0" aria-label="${esc(c.nombre)} ${esc(mesLabel(m))}"${bloq ? ` readonly title="Ya cargado. Para cambiarlo, pedíselo al administrador."` : ""}>`;
   };
   const agregarHtml = `<div class="provrow gl-add">
-    <input type="text" id="gxNuevo" placeholder="Nuevo gasto (ej.: Seguro del local)" style="flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:4px; background:var(--panel); color:var(--ink);">
+    <input type="text" id="gxNuevo" placeholder="Nuevo gasto (ej.: Seguro del local)" class="campo">
     <button id="btnGxAdd" type="button">+ Agregar gasto</button>
   </div>
   ${quitados.length && esAdmin() ? `<div class="hint" style="margin-bottom:0;">Quitados (lo ya cargado se conserva): ${quitados.map((c) => `${esc(c.nombre)} <button class="linkbtn" data-gxtoggle="${c.id}">Volver a la lista</button>`).join(" · ")}</div>` : ""}`;
@@ -2176,17 +2216,17 @@ function gastosHtml() {
       return `<button data-gxirmes="${x}" class="${x === m ? "active" : ""}${cargado ? " ok" : ""}" ${futuro ? "disabled" : ""} title="${esc(mesLabel(x))}${cargado ? " · cargado: " + fmtMoney(gxTotalMes(x)) : futuro ? "" : " · sin gastos cargados"}">${MES_CORTO[i]}${cargado ? " ✓" : ""}</button>`;
     }).join("")}</div>
     <div class="gl-total"><span>Total de gastos operativos · ${esc(nombreGastoSuc(gx.suc || null))}</span><span class="gl-total-der"><b data-gxtot="${m}">${fmtMoney(totalMes(m))}</b><small>${esc(mesLabel(ant))}: ${fmtMoney(t0)} <span data-gxdif="" data-ant="${t0}">${difGasto(totalMes(m), t0)}</span></small></span></div>
-    ${puedeCopiar ? `<div class="gl-copiar"><button class="btn small" data-gxcopiar="${m}">📋 Copiar los importes de ${esc(mesLabel(ant))}</button><span class="hint" style="margin:0;">Después corregí los que cambiaron.</span></div>` : ""}
+    ${puedeCopiar ? `<div class="gl-copiar"><button class="btn small" data-gxcopiar="${m}">${icono("copiar")}Copiar los importes de ${esc(mesLabel(ant))}</button><span class="hint" style="margin:0;">Después corregí los que cambiaron.</span></div>` : ""}
     <div class="gl-lista">
       <div class="gl-row gl-head"><span>Gasto</span><span>Importe de ${esc(mesLabel(m))}</span><span>Mes anterior</span><span></span></div>
       ${filas.map((c, f) => { const v0 = gxValor(c.nombre, ant); const mover = c.activo && esAdmin(); return `<div class="gl-row${c.activo ? "" : " gx-quitado"}"${mover ? ` data-gxfila-id="${c.id}"` : ""}>
         <span class="gl-nombre">${mover ? `<span class="gl-mango" draggable="true" data-gxmango="${c.id}" title="Arrastrá para mover" aria-hidden="true">⠿</span>` : ""}${esc(c.nombre)}</span>
         <span class="gl-celda"><span class="gl-inp">${celda(c, m, f, 0)}</span><small class="gl-fecha" data-gxfecha="${esc(c.nombre)}">${gxSuma() ? desgloseGasto(c.nombre, m) : textoCarga(c.nombre, m)}</small></span>
         <span class="gl-ant">${v0 ? fmtMoney(v0) : "—"}<small data-gxdif="${esc(c.nombre)}" data-ant="${v0}">${difGasto(gxValor(c.nombre, m), v0)}</small></span>
-        <span class="gl-acc">${c.activo && esAdmin() ? `<button class="linkbtn" data-gxmover="${c.id}" data-dir="-1" title="Subir" aria-label="Subir">↑</button><button class="linkbtn" data-gxmover="${c.id}" data-dir="1" title="Bajar" aria-label="Bajar">↓</button><button class="linkbtn" data-gxren="${c.id}" title="Renombrar" aria-label="Renombrar">✎</button><button class="linkbtn" data-gxtoggle="${c.id}" title="Quitar de la lista" aria-label="Quitar de la lista">✕</button>` : ""}</span>
+        <span class="gl-acc">${c.activo && esAdmin() ? `<button class="linkbtn" data-gxmover="${c.id}" data-dir="-1" title="Subir" aria-label="Subir">↑</button><button class="linkbtn" data-gxmover="${c.id}" data-dir="1" title="Bajar" aria-label="Bajar">↓</button><button class="linkbtn" data-gxren="${c.id}" title="Renombrar" aria-label="Renombrar">${icono("editar")}</button><button class="linkbtn" data-gxtoggle="${c.id}" title="Quitar de la lista" aria-label="Quitar de la lista">${icono("eliminar")}</button>` : ""}</span>
       </div>`; }).join("")}
     </div>
-    <div style="margin-top:10px;">${gxSuma() ? `<div class="hint" style="margin:0;">Σ Es la suma de todas las sucursales, solo para ver. Para cargar o corregir un importe, elegí la sucursal arriba.</div>` : info("gx-info", "Escribí el importe y pasá al siguiente con Tab o Enter: se guarda solo. Para borrar un importe, dejá el campo vacío. La lista es la misma todos los meses. La columna de la derecha muestra el mes anterior y cuánto subió (rojo) o bajó (verde)." + (esGerente() ? " <b>Una vez guardado, el importe no se puede cambiar</b> (aparece con 🔒): si te equivocaste, pedíselo al administrador." : ""), "ⓘ Cómo se cargan")}</div>
+    <div style="margin-top:10px;">${gxSuma() ? `<div class="hint" style="margin:0;">Σ Es la suma de todas las sucursales, solo para ver. Para cargar o corregir un importe, elegí la sucursal arriba.</div>` : info("gx-info", "Escribí el importe y pasá al siguiente con Tab o Enter: se guarda solo. Para borrar un importe, dejá el campo vacío. La lista es la misma todos los meses. La columna de la derecha muestra el mes anterior y cuánto subió (rojo) o bajó (verde)." + (esGerente() ? " <b>Una vez guardado, el importe no se puede cambiar</b> (aparece con 🔒): si te equivocaste, pedíselo al administrador." : ""), "Cómo se cargan")}</div>
     ${agregarHtml}
   </div>`;
   }
@@ -2388,7 +2428,7 @@ function pageProveedores() {
   <div class="pagehead"><h1 class="serif">Proveedores</h1><p>Agregá los proveedores una vez y quedan disponibles para todas las sucursales.</p></div>
   <div class="trip trip-prov">
   <section class="trip-col fija">
-  <div class="trip-h">1 · Agregar proveedor</div>
+  <h2 class="trip-h">Agregar proveedor</h2>
   <div class="panel" style="margin-bottom:20px;">
     <div class="row2">
       <div class="field" style="margin-bottom:12px;"><label>Nombre</label><input type="text" id="pv_nombre" placeholder="Ej: Droguería del Sud"></div>
@@ -2398,7 +2438,7 @@ function pageProveedores() {
   </div>
   </section>
   <section class="trip-col">
-  <div class="trip-h">2 · Proveedores (${state.proveedores.length})</div>
+  <h2 class="trip-h">Proveedores (${state.proveedores.length})</h2>
   ${state.proveedores.length ? `<div class="hoy-wrap"><table class="data-table prov-tabla">
     <thead><tr><th>Proveedor</th><th>CUIT</th>${esAdmin() ? "<th></th>" : ""}</tr></thead>
     <tbody>${state.proveedores.map((p) => `<tr>

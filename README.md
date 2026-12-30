@@ -49,7 +49,7 @@ Para usar otra base de Supabase en un entorno, crear `.env.production` o `.env.d
 Un `.zip` liviano con un `.csv` por tabla (se abren con Excel o con el Bloc de notas): unos 80 KB cada 10.000 comprobantes.
 Requiere las migraciones [`018_respaldo.sql`](supabase/migrations/018_respaldo.sql) y [`020_restaurar_sin_duplicar_ventas.sql`](supabase/migrations/020_restaurar_sin_duplicar_ventas.sql).
 
-- **Descargar / restaurar a mano:** pestaña **🛟 Copias** (solo administrador).
+- **Descargar / restaurar a mano:** pestaña **Copias** (solo administrador).
   Al restaurar muestra antes qué va a agregar y solo agrega lo que falta (no duplica ni pisa nada).
   Las ventas se restauran por día: si una sucursal ya tiene ventas de ese día, queda lo que está en la base.
 
