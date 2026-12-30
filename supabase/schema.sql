@@ -1,7 +1,10 @@
 -- =====================================================================
 -- Facturero — esquema de base de datos para Supabase
 -- Pegar completo en: Supabase Dashboard > SQL Editor > New query > Run
--- Se puede ejecutar más de una vez sin romper nada.
+-- Incluye todas las migraciones de supabase/migrations (hasta la 018): con este archivo alcanza.
+-- Se puede ejecutar más de una vez: si la base ya está al día, no cambia nada; si es de una
+-- versión anterior, la actualiza. Los datos iniciales se cargan una sola vez.
+-- Al agregar una migración nueva, sumar acá también su versión final.
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -121,9 +124,10 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- Perfiles para usuarios que ya existían antes de correr este script
+-- Perfiles para usuarios que ya existían antes de crear la tabla (a los nuevos se lo crea el trigger)
 insert into public.perfiles (id, email)
 select id, email from auth.users
+where not exists (select 1 from public.perfiles)
 on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------
@@ -277,10 +281,13 @@ alter table public.comprobantes drop constraint if exists comprobantes_tributos_
 alter table public.comprobantes
   add constraint comprobantes_tributos_validos check (public.tributos_validos(tributos));
 
--- Valores iniciales (el admin los puede renombrar, quitar o sumar otros desde la app)
-insert into public.tributos (nombre, orden) values
+-- Valores iniciales, solo con la lista vacía (el admin los puede renombrar, quitar o sumar otros desde la app)
+insert into public.tributos (nombre, orden)
+select * from (values
   ('Tasa municipal', 1),
   ('Otros tributos', 2)
+) v (nombre, orden)
+where not exists (select 1 from public.tributos)
 on conflict (nombre) do nothing;
 
 -- ---------------------------------------------------------------------
@@ -296,43 +303,125 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 -- ---------------------------------------------------------------------
--- Datos iniciales
+-- Datos iniciales (solo si todavía no hay sucursales)
 -- ---------------------------------------------------------------------
-insert into public.sucursales (nombre) values
+insert into public.sucursales (nombre)
+select * from (values
   ('Farmacia Argus 1'),
   ('Farmacia Argus 2')
+) v (nombre)
+where not exists (select 1 from public.sucursales)
 on conflict (nombre) do nothing;
 
--- =====================================================================
--- DESPUÉS DE CREAR LOS USUARIOS (Authentication > Users > Add user),
--- asignales rol y sucursal. Reemplazá los emails y ejecutá:
--- =====================================================================
--- update public.perfiles set rol = 'admin'
---   where email = 'admin@ejemplo.com';
---
--- Gerente (necesita también sucursal_id):
--- update public.perfiles set rol = 'gerente'
---   where email = 'gerente@ejemplo.com';
---
--- update public.perfiles
---   set sucursal_id = (select id from public.sucursales where nombre = 'Farmacia Argus 1')
---   where email = 'argus1@ejemplo.com';
---
--- update public.perfiles
---   set sucursal_id = (select id from public.sucursales where nombre = 'Farmacia Argus 2')
---   where email = 'argus2@ejemplo.com';
+-- ---------------------------------------------------------------------
+-- Detección de comprobantes duplicados (migración 005)
+-- ---------------------------------------------------------------------
+-- Número normalizado: con guion, punto de venta a 4 dígitos + número a 8; sin guion, solo dígitos.
+create or replace function public.numero_norm(n text)
+returns text
+language plpgsql immutable set search_path = ''
+as $$
+declare
+  pv  text;
+  num text;
+  d   text;
+begin
+  if n like '%-%' then
+    pv  := regexp_replace(split_part(n, '-', 1), '\D', '', 'g');
+    num := regexp_replace(substring(n from position('-' in n) + 1), '\D', '', 'g');
+    d := (case when length(pv)  < 4 then lpad(pv, 4, '0')  else pv  end)
+      || (case when length(num) < 8 then lpad(num, 8, '0') else num end);
+  else
+    d := regexp_replace(coalesce(n, ''), '\D', '', 'g');
+  end if;
+  d := ltrim(d, '0');
+  return case when d = '' then coalesce(n, '') else d end;
+end;
+$$;
+
+create index if not exists comprobantes_prov_numnorm_idx
+  on public.comprobantes (proveedor_id, public.numero_norm(numero));
+
+-- ---------------------------------------------------------------------
+-- Notas de crédito (migración 006): tipo FACTURA suma, NOTA_CREDITO resta.
+-- Los importes se guardan siempre en positivo; la app resta las notas de crédito.
+-- ---------------------------------------------------------------------
+alter table public.comprobantes
+  add column if not exists tipo text not null default 'FACTURA';
+
+alter table public.comprobantes drop constraint if exists comprobantes_tipo_valido;
+alter table public.comprobantes
+  add constraint comprobantes_tipo_valido check (tipo in ('FACTURA', 'NOTA_CREDITO'));
+
+-- Número de la factura que afecta la nota de crédito (opcional)
+alter table public.comprobantes
+  add column if not exists factura_ref text;
+
+-- Las notas de crédito tienen su propia numeración: el mismo número puede existir como factura
+alter table public.comprobantes drop constraint if exists comprobantes_unico;
+alter table public.comprobantes
+  add constraint comprobantes_unico unique (proveedor_id, grupo, tipo, numero);
+
+-- Comprobantes del mismo proveedor con el mismo número (para avisar al cargar).
+-- security definer: el usuario de carga solo ve lo suyo del día, pero igual tiene que enterarse
+-- si otro ya cargó ese comprobante. Devuelve lo mínimo para identificarlo.
+-- (se borra y se crea porque la versión de la migración 005 devolvía otras columnas)
+drop function if exists public.comprobantes_mismo_numero(uuid, text, uuid);
+create function public.comprobantes_mismo_numero(p_proveedor uuid, p_numero text, p_excluir uuid default null)
+returns table (id uuid, fecha date, monto numeric, grupo text, sucursal text, numero text, tipo text)
+language sql stable security definer set search_path = ''
+as $$
+  select c.id, c.fecha, c.monto, c.grupo::text, s.nombre, c.numero, c.tipo
+  from public.comprobantes c
+  left join public.sucursales s on s.id = c.sucursal_id
+  where (select auth.uid()) is not null
+    and c.proveedor_id = p_proveedor
+    and public.numero_norm(c.numero) = public.numero_norm(p_numero)
+    and (p_excluir is null or c.id <> p_excluir)
+  order by c.fecha desc
+  limit 5;
+$$;
+
+revoke all on function public.comprobantes_mismo_numero(uuid, text, uuid) from public, anon;
+grant execute on function public.comprobantes_mismo_numero(uuid, text, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- CUIT siempre con guiones (migración 007): corrige los de bases anteriores y exige el formato
+-- ---------------------------------------------------------------------
+update public.proveedores
+  set cuit = regexp_replace(cuit, '^(\d{2})-?(\d{8})-?(\d)$', '\1-\2-\3')
+  where cuit ~ '^\d{2}-?\d{8}-?\d$' and cuit !~ '^\d{2}-\d{8}-\d$';
+
+alter table public.proveedores drop constraint if exists proveedores_cuit_check;
+alter table public.proveedores
+  add constraint proveedores_cuit_check check (cuit is null or cuit ~ '^\d{2}-\d{8}-\d$');
 
 -- ---------------------------------------------------------------------
 -- Fecha no posterior a hoy y sigla de quien cargó (migración 010)
 -- ---------------------------------------------------------------------
--- Sigla de cada usuario: admin = AD; el resto, lo que va antes de la @ (a2@... = A2)
-alter table public.perfiles add column if not exists sigla text;
-update public.perfiles
-  set sigla = case when rol::text = 'admin' then 'AD' else upper(split_part(email, '@', 1)) end
-  where sigla is null;
+-- Sigla de cada usuario: admin = AD; el resto, lo que va antes de la @ (a2@... = A2).
+-- Se completa solo al crear la columna; para los usuarios nuevos, ver el final de este archivo.
+do $$ begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'perfiles' and column_name = 'sigla') then
+    alter table public.perfiles add column sigla text;
+    update public.perfiles
+      set sigla = case when rol::text = 'admin' then 'AD' else upper(split_part(email, '@', 1)) end;
+  end if;
+end $$;
 
-alter table public.comprobantes add column if not exists cargado_por text;
+-- Quién cargó cada comprobante. Lo ya cargado se completa solo al crear la columna:
+-- después, cambiar una sigla no cambia lo cargado antes.
+do $$ begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'comprobantes' and column_name = 'cargado_por') then
+    alter table public.comprobantes add column cargado_por text;
+    update public.comprobantes c set cargado_por = p.sigla
+      from public.perfiles p where p.id = c.created_by;
+  end if;
+end $$;
 
+-- Al restaurar una copia se conserva quién cargó cada comprobante; en una carga normal lo pone la base
 create or replace function public.comprobantes_antes_de_guardar()
 returns trigger
 language plpgsql security definer set search_path = ''
@@ -343,7 +432,9 @@ begin
     raise exception 'La fecha no puede ser posterior a hoy.';
   end if;
   if tg_op = 'INSERT' then
-    new.cargado_por := (select p.sigla from public.perfiles p where p.id = auth.uid());
+    if not (coalesce(current_setting('facturero.restaurando', true), '') = '1' and new.cargado_por is not null) then
+      new.cargado_por := (select p.sigla from public.perfiles p where p.id = auth.uid());
+    end if;
   else
     new.cargado_por := old.cargado_por;   -- corregir no cambia quién lo cargó
   end if;
@@ -356,15 +447,9 @@ create trigger comprobantes_antes_de_guardar
   before insert or update on public.comprobantes
   for each row execute function public.comprobantes_antes_de_guardar();
 
--- Completar los ya cargados con la sigla actual (si corregís una sigla, volvé a ejecutar este archivo).
--- El trigger conserva cargado_por en UPDATE, así que se desactiva un momento.
-alter table public.comprobantes disable trigger comprobantes_antes_de_guardar;
-update public.comprobantes c set cargado_por = p.sigla
-  from public.perfiles p where p.id = c.created_by;
-alter table public.comprobantes enable trigger comprobantes_antes_de_guardar;
-
 -- ---------------------------------------------------------------------
--- Ventas: resumen por sucursal + día + punto de venta (migración 011)
+-- Ventas: resumen por sucursal + día + punto de venta (migraciones 011, 012 y 013)
+-- Vienen del PDF del Libro de IVA Ventas o de la carga manual. El gerente ve y carga solo su sucursal.
 -- ---------------------------------------------------------------------
 create table if not exists public.ventas_diarias (
   id             uuid primary key default gen_random_uuid(),
@@ -395,14 +480,51 @@ create policy ventas_admin_all on public.ventas_diarias
   for all to authenticated
   using ((select public.es_admin())) with check ((select public.es_admin()));
 
+-- Punto de venta en blanco de cada sucursal (detecta sola la sucursal al subir el PDF).
+-- Los valores iniciales se cargan solo al crear la columna.
+do $$ begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'sucursales' and column_name = 'pv_blanco') then
+    alter table public.sucursales add column pv_blanco text check (pv_blanco is null or pv_blanco ~ '^\d{4,5}$');
+    update public.sucursales set pv_blanco = '0006' where nombre = 'Farmacia Argus 1';
+    update public.sucursales set pv_blanco = '0007' where nombre = 'Farmacia Argus 2';
+  end if;
+end $$;
+
+-- Filas manuales: pv = 'MANUAL', una para blanco y otra para negro del mismo día
+alter table public.ventas_diarias add column if not exists origen text not null default 'pdf' check (origen in ('pdf', 'manual'));
+alter table public.ventas_diarias drop constraint if exists ventas_diarias_pv_check;
+alter table public.ventas_diarias add constraint ventas_diarias_pv_check check (pv ~ '^\d{4,5}$' or pv = 'MANUAL');
+alter table public.ventas_diarias drop constraint if exists ventas_diarias_unico;
+alter table public.ventas_diarias add constraint ventas_diarias_unico unique (sucursal_id, fecha, pv, lado);
+
+-- El gerente ve, carga y borra ventas (del PDF o manuales) solo de su sucursal
+drop policy if exists ventas_gerente_select on public.ventas_diarias;
+create policy ventas_gerente_select on public.ventas_diarias
+  for select to authenticated
+  using ((select public.es_gerente()) and sucursal_id = (select public.mi_sucursal()));
+
+drop policy if exists ventas_gerente_insert on public.ventas_diarias;
+create policy ventas_gerente_insert on public.ventas_diarias
+  for insert to authenticated
+  with check ((select public.es_gerente()) and sucursal_id = (select public.mi_sucursal()));
+
+drop policy if exists ventas_gerente_delete on public.ventas_diarias;
+create policy ventas_gerente_delete on public.ventas_diarias
+  for delete to authenticated
+  using ((select public.es_gerente()) and sucursal_id = (select public.mi_sucursal()));
+
 -- Guarda un libro de una vez: borra ese período de esa sucursal y carga las filas nuevas (todo o nada).
+-- El administrador en cualquier sucursal, el gerente solo en la suya.
 create or replace function public.guardar_ventas(p_sucursal uuid, p_desde date, p_hasta date, p_filas jsonb)
 returns integer
 language plpgsql security invoker set search_path = ''
 as $$
 declare n integer;
 begin
-  if not (select public.es_admin()) then raise exception 'Solo el administrador puede guardar ventas.'; end if;
+  if not ((select public.es_admin()) or ((select public.es_gerente()) and p_sucursal = (select public.mi_sucursal()))) then
+    raise exception 'Solo podés guardar ventas de tu sucursal.';
+  end if;
   delete from public.ventas_diarias where sucursal_id = p_sucursal and fecha between p_desde and p_hasta;
   insert into public.ventas_diarias (sucursal_id, fecha, pv, lado, comprobantes, notas_credito, total, nc_total,
                                      neto, exento, percep, iva105, iva21, iva_otros, archivo)
@@ -416,3 +538,381 @@ begin
 end;
 $$;
 grant execute on function public.guardar_ventas(uuid, date, date, jsonb) to authenticated;
+
+-- Carga manual de un día (reemplaza la carga manual anterior de ese día). Si el día ya vino del PDF, no se pisa.
+create or replace function public.guardar_venta_manual(p_sucursal uuid, p_fecha date, p_blanco numeric, p_negro numeric, p_iva numeric)
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+begin
+  if not ((select public.es_admin()) or ((select public.es_gerente()) and p_sucursal = (select public.mi_sucursal()))) then
+    raise exception 'Solo podés cargar ventas de tu sucursal.';
+  end if;
+  if p_fecha > (now() at time zone 'America/Argentina/Buenos_Aires')::date then
+    raise exception 'La fecha no puede ser posterior a hoy.';
+  end if;
+  if coalesce(p_blanco, 0) < 0 or coalesce(p_negro, 0) < 0 or coalesce(p_iva, 0) < 0 then
+    raise exception 'Los importes no pueden ser negativos.';
+  end if;
+  if exists (select 1 from public.ventas_diarias where sucursal_id = p_sucursal and fecha = p_fecha and origen = 'pdf') then
+    raise exception 'Ese día ya tiene ventas cargadas desde el PDF del sistema.';
+  end if;
+  delete from public.ventas_diarias where sucursal_id = p_sucursal and fecha = p_fecha and origen = 'manual';
+  insert into public.ventas_diarias (sucursal_id, fecha, pv, lado, origen, comprobantes, total, iva21)
+  values (p_sucursal, p_fecha, 'MANUAL', 'blanco', 'manual', 0, coalesce(p_blanco, 0), coalesce(p_iva, 0)),
+         (p_sucursal, p_fecha, 'MANUAL', 'negro',  'manual', 0, coalesce(p_negro, 0), 0);
+end;
+$$;
+grant execute on function public.guardar_venta_manual(uuid, date, numeric, numeric, numeric) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Gastos operativos (migraciones 014 a 017)
+-- Cada importe es de una sucursal o general (sucursal_id vacío = compartido entre sucursales).
+-- ---------------------------------------------------------------------
+create table if not exists public.costos_fijos (
+  id           uuid primary key default gen_random_uuid(),
+  mes          date not null check (extract(day from mes) = 1),   -- primer día del mes
+  sucursal_id  uuid references public.sucursales (id) on delete restrict,   -- null = general
+  categoria    text not null check (length(trim(categoria)) > 0),
+  concepto     text,
+  monto        numeric(14,2) not null check (monto >= 0),
+  created_by   uuid default auth.uid() references auth.users (id) on delete set null,
+  created_at   timestamptz not null default now()
+);
+create index if not exists costos_fijos_mes_idx on public.costos_fijos (mes);
+
+alter table public.costos_fijos enable row level security;
+drop policy if exists costos_fijos_admin_all on public.costos_fijos;
+create policy costos_fijos_admin_all on public.costos_fijos
+  for all to authenticated
+  using ((select public.es_admin())) with check ((select public.es_admin()));
+
+-- Lista de conceptos (el administrador agrega, renombra, ordena o quita)
+create table if not exists public.gastos_conceptos (
+  id          uuid primary key default gen_random_uuid(),
+  nombre      text not null unique check (length(trim(nombre)) > 0),
+  activo      boolean not null default true,   -- "quitar" lo oculta de la grilla; los importes viejos se conservan
+  orden       int not null default 0,
+  created_at  timestamptz not null default now()
+);
+
+alter table public.gastos_conceptos enable row level security;
+drop policy if exists gastos_conceptos_admin_all on public.gastos_conceptos;
+create policy gastos_conceptos_admin_all on public.gastos_conceptos
+  for all to authenticated
+  using ((select public.es_admin())) with check ((select public.es_admin()));
+
+-- Valores iniciales, solo con la lista vacía (así no vuelven los que se renombraron).
+-- Lo que ya se haya cargado con otro nombre pasa a ser un concepto más.
+insert into public.gastos_conceptos (nombre, orden)
+select * from (values
+  ('Alquiler', 1), ('Luz', 2), ('Impuesto Municipal', 3), ('Internet', 4), ('Plex', 5),
+  ('CAPROSA', 6), ('Contador', 7), ('Limpieza', 8), ('Empleado', 9), ('Banco Macro', 10),
+  ('Carga de saldo celu', 11), ('Monotributo', 12), ('Bolsas', 13), ('Colegio Farmacéutico', 14), ('Papel de la fiscal', 15)
+) v (nombre, orden)
+where not exists (select 1 from public.gastos_conceptos)
+union all
+select distinct categoria, 100 from public.costos_fijos
+where not exists (select 1 from public.gastos_conceptos)
+on conflict (nombre) do nothing;
+
+-- Un importe por concepto + mes + sucursal: si había varios, se suman en uno
+with g as (
+  select (array_agg(id order by created_at))[1] as queda, sum(monto) as total, mes, sucursal_id, categoria
+  from public.costos_fijos group by mes, sucursal_id, categoria having count(*) > 1
+)
+update public.costos_fijos c set monto = g.total from g where c.id = g.queda;
+
+delete from public.costos_fijos c
+using (
+  select (array_agg(id order by created_at))[1] as queda, mes, sucursal_id, categoria
+  from public.costos_fijos group by mes, sucursal_id, categoria having count(*) > 1
+) g
+where c.mes = g.mes and c.sucursal_id is not distinct from g.sucursal_id and c.categoria = g.categoria and c.id <> g.queda;
+
+create unique index if not exists costos_fijos_unico
+  on public.costos_fijos (mes, coalesce(sucursal_id, '00000000-0000-0000-0000-000000000000'::uuid), categoria);
+
+-- Renombrar un concepto renombra también sus importes
+create or replace function public.gastos_conceptos_renombrar()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.nombre is distinct from old.nombre then
+    update public.costos_fijos set categoria = new.nombre where categoria = old.nombre;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists gastos_conceptos_renombrar on public.gastos_conceptos;
+create trigger gastos_conceptos_renombrar
+  after update on public.gastos_conceptos
+  for each row execute function public.gastos_conceptos_renombrar();
+
+-- Lista de gastos: el gerente la lee
+drop policy if exists gastos_conceptos_gerente_select on public.gastos_conceptos;
+create policy gastos_conceptos_gerente_select on public.gastos_conceptos
+  for select to authenticated using ((select public.es_gerente()));
+
+-- Lista de gastos: el gerente agrega (entra activo)
+drop policy if exists gastos_conceptos_gerente_insert on public.gastos_conceptos;
+create policy gastos_conceptos_gerente_insert on public.gastos_conceptos
+  for insert to authenticated
+  with check ((select public.es_gerente()) and activo);
+
+-- Importes de su sucursal: ver y cargar, no cambiar ni borrar
+drop policy if exists costos_fijos_gerente_all on public.costos_fijos;
+drop policy if exists costos_fijos_gerente_select on public.costos_fijos;
+create policy costos_fijos_gerente_select on public.costos_fijos
+  for select to authenticated
+  using ((select public.es_gerente()) and sucursal_id = (select public.mi_sucursal()));
+drop policy if exists costos_fijos_gerente_insert on public.costos_fijos;
+create policy costos_fijos_gerente_insert on public.costos_fijos
+  for insert to authenticated
+  with check ((select public.es_gerente()) and sucursal_id = (select public.mi_sucursal()));
+
+-- Guardar un importe: el administrador cambia o borra; el gerente solo carga lo que todavía no está
+create or replace function public.guardar_gasto(p_mes date, p_sucursal uuid, p_categoria text, p_monto numeric)
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+declare v_mes date := date_trunc('month', p_mes)::date;
+begin
+  if coalesce(p_monto, 0) < 0 then raise exception 'El importe no puede ser negativo.'; end if;
+  if (select public.es_admin()) then
+    delete from public.costos_fijos
+      where mes = v_mes and sucursal_id is not distinct from p_sucursal and categoria = p_categoria;
+  elsif (select public.es_gerente()) and p_sucursal = (select public.mi_sucursal()) then
+    if exists (select 1 from public.costos_fijos where mes = v_mes and sucursal_id = p_sucursal and categoria = p_categoria) then
+      raise exception 'Ese gasto ya está cargado. Para cambiarlo, pedíselo al administrador.';
+    end if;
+  else
+    raise exception 'Solo podés cargar gastos de tu sucursal.';
+  end if;
+  if coalesce(p_monto, 0) > 0 then
+    insert into public.costos_fijos (mes, sucursal_id, categoria, monto)
+    values (v_mes, p_sucursal, p_categoria, p_monto);
+  end if;
+end;
+$$;
+grant execute on function public.guardar_gasto(date, uuid, text, numeric) to authenticated;
+
+-- Parte de los gastos generales que le toca a la sucursal del usuario, mes por mes:
+-- lo que vendió la sucursal / lo que vendieron todas (si nadie vendió, partes iguales).
+-- Devuelve solo los importes ya repartidos.
+create or replace function public.mis_gastos_generales(p_desde date, p_hasta date)
+returns table (mes date, monto numeric)
+language sql stable security definer set search_path = ''
+as $$
+  with suc as (select public.mi_sucursal() as id),
+  gen as (
+    select c.mes, sum(c.monto) as total
+    from public.costos_fijos c
+    where c.sucursal_id is null
+      and c.mes between date_trunc('month', p_desde)::date and date_trunc('month', p_hasta)::date
+    group by c.mes
+  ),
+  vtas as (
+    select date_trunc('month', v.fecha)::date as mes,
+           coalesce(sum(v.total) filter (where v.sucursal_id = (select id from suc)), 0) as propia,
+           sum(v.total) as todas
+    from public.ventas_diarias v
+    where v.fecha >= date_trunc('month', p_desde)::date
+      and v.fecha < (date_trunc('month', p_hasta) + interval '1 month')::date
+    group by 1
+  )
+  select g.mes,
+         round(g.total * case when coalesce(v.todas, 0) > 0 then v.propia / v.todas
+                              else 1.0 / greatest(1, (select count(*) from public.sucursales)) end, 2)
+  from gen g left join vtas v on v.mes = g.mes
+  where (select id from suc) is not null and (select public.es_gerente());
+$$;
+grant execute on function public.mis_gastos_generales(date, date) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Copia de respaldo y restauración (migración 018)
+-- ---------------------------------------------------------------------
+-- Todos los datos (sin usuarios ni contraseñas). Solo admin o la clave secreta del respaldo automático.
+create or replace function public.respaldo_datos()
+returns jsonb
+language plpgsql stable security invoker set search_path = ''
+as $$
+begin
+  if not ((select public.es_admin()) or (select auth.role()) = 'service_role') then
+    raise exception 'Solo el administrador puede descargar la copia.';
+  end if;
+  return jsonb_build_object(
+    'formato', 'facturero-respaldo-v1',
+    'generado', now(),
+    'sucursales',       (select coalesce(jsonb_agg(to_jsonb(t) order by t.nombre), '[]') from public.sucursales t),
+    'proveedores',      (select coalesce(jsonb_agg(to_jsonb(t) order by t.nombre), '[]') from public.proveedores t),
+    'tributos',         (select coalesce(jsonb_agg(to_jsonb(t) order by t.orden, t.nombre), '[]') from public.tributos t),
+    'gastos_conceptos', (select coalesce(jsonb_agg(to_jsonb(t) order by t.orden, t.nombre), '[]') from public.gastos_conceptos t),
+    'comprobantes',     (select coalesce(jsonb_agg(to_jsonb(t) order by t.fecha, t.created_at), '[]') from public.comprobantes t),
+    'ventas_diarias',   (select coalesce(jsonb_agg(to_jsonb(t) order by t.fecha, t.pv, t.lado), '[]') from public.ventas_diarias t),
+    'costos_fijos',     (select coalesce(jsonb_agg(to_jsonb(t) order by t.mes, t.categoria), '[]') from public.costos_fijos t)
+  );
+end;
+$$;
+revoke execute on function public.respaldo_datos() from public, anon;
+grant execute on function public.respaldo_datos() to authenticated, service_role;
+
+-- Restaurar. Sucursales, proveedores, tributos y gastos de la lista se reconocen por código
+--    o por nombre (proveedores también por CUIT), así la copia sirve aunque la base sea otra.
+create or replace function public.restaurar_respaldo(p jsonb, p_simular boolean default true)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  r jsonb;
+  n_suc int; n_prov int; n_trib int; n_conc int; n_comp int; n_ven int; n_gas int;
+begin
+  if not (select public.es_admin()) then raise exception 'Solo el administrador puede restaurar una copia.'; end if;
+  if p->>'formato' is distinct from 'facturero-respaldo-v1' then raise exception 'El archivo no es una copia de Facturero.'; end if;
+
+  begin
+    perform set_config('facturero.restaurando', '1', true);
+    create temp table _m_suc  (viejo uuid primary key, nuevo uuid) on commit drop;
+    create temp table _m_prov (viejo uuid primary key, nuevo uuid) on commit drop;
+    create temp table _m_trib (viejo uuid primary key, nuevo uuid) on commit drop;
+
+    -- Sucursales
+    insert into _m_suc
+      select b.id, coalesce(s1.id, s2.id)
+      from jsonb_populate_recordset(null::public.sucursales, p->'sucursales') b
+      left join public.sucursales s1 on s1.id = b.id
+      left join public.sucursales s2 on lower(trim(s2.nombre)) = lower(trim(b.nombre))
+      on conflict do nothing;
+    insert into public.sucursales
+      select b.* from jsonb_populate_recordset(null::public.sucursales, p->'sucursales') b
+      join _m_suc m on m.viejo = b.id where m.nuevo is null
+      on conflict do nothing;
+    get diagnostics n_suc = row_count;
+    update _m_suc set nuevo = viejo where nuevo is null;
+
+    -- Proveedores
+    insert into _m_prov
+      select b.id, coalesce(p1.id, p2.id, p3.id)
+      from jsonb_populate_recordset(null::public.proveedores, p->'proveedores') b
+      left join public.proveedores p1 on p1.id = b.id
+      left join public.proveedores p2 on b.cuit is not null and p2.cuit = b.cuit
+      left join lateral (select x.id from public.proveedores x
+                         where lower(trim(x.nombre)) = lower(trim(b.nombre)) limit 1) p3 on true
+      on conflict do nothing;
+    insert into public.proveedores
+      select (jsonb_populate_record(null::public.proveedores, to_jsonb(b)
+               || jsonb_build_object('created_by', (select u.id from auth.users u where u.id = b.created_by)))).*
+      from jsonb_populate_recordset(null::public.proveedores, p->'proveedores') b
+      join _m_prov m on m.viejo = b.id where m.nuevo is null
+      on conflict do nothing;
+    get diagnostics n_prov = row_count;
+    update _m_prov set nuevo = viejo where nuevo is null;
+
+    -- Otros tributos
+    insert into _m_trib
+      select b.id, coalesce(t1.id, t2.id)
+      from jsonb_populate_recordset(null::public.tributos, p->'tributos') b
+      left join public.tributos t1 on t1.id = b.id
+      left join public.tributos t2 on lower(trim(t2.nombre)) = lower(trim(b.nombre))
+      on conflict do nothing;
+    insert into public.tributos
+      select b.* from jsonb_populate_recordset(null::public.tributos, p->'tributos') b
+      join _m_trib m on m.viejo = b.id where m.nuevo is null
+      on conflict do nothing;
+    get diagnostics n_trib = row_count;
+    update _m_trib set nuevo = viejo where nuevo is null;
+
+    -- Lista de gastos (los importes se guardan por nombre del gasto)
+    insert into public.gastos_conceptos
+      select b.* from jsonb_populate_recordset(null::public.gastos_conceptos, p->'gastos_conceptos') b
+      where not exists (select 1 from public.gastos_conceptos c
+                        where c.id = b.id or lower(trim(c.nombre)) = lower(trim(b.nombre)))
+      on conflict do nothing;
+    get diagnostics n_conc = row_count;
+
+    -- Comprobantes (los repetidos por código o por proveedor + tipo + número se saltean)
+    insert into public.comprobantes
+      select (jsonb_populate_record(null::public.comprobantes, c || jsonb_build_object(
+               'sucursal_id', ms.nuevo,
+               'proveedor_id', mp.nuevo,
+               'created_by', (select u.id from auth.users u where u.id = (c->>'created_by')::uuid),
+               'tributos', (select coalesce(jsonb_object_agg(coalesce(mt.nuevo::text, e.key), e.value), '{}'::jsonb)
+                            from jsonb_each(coalesce(c->'tributos', '{}'::jsonb)) e
+                            left join _m_trib mt on mt.viejo::text = e.key)
+             ))).*
+      from jsonb_array_elements(p->'comprobantes') c
+      join _m_suc ms on ms.viejo = (c->>'sucursal_id')::uuid
+      join _m_prov mp on mp.viejo = (c->>'proveedor_id')::uuid
+      on conflict do nothing;
+    get diagnostics n_comp = row_count;
+
+    -- Ventas
+    insert into public.ventas_diarias
+      select (jsonb_populate_record(null::public.ventas_diarias, v || jsonb_build_object(
+               'sucursal_id', ms.nuevo,
+               'created_by', (select u.id from auth.users u where u.id = (v->>'created_by')::uuid)))).*
+      from jsonb_array_elements(p->'ventas_diarias') v
+      join _m_suc ms on ms.viejo = (v->>'sucursal_id')::uuid
+      on conflict do nothing;
+    get diagnostics n_ven = row_count;
+
+    -- Importes de gastos operativos (sucursal vacía = general)
+    insert into public.costos_fijos
+      select (jsonb_populate_record(null::public.costos_fijos, g || jsonb_build_object(
+               'sucursal_id', ms.nuevo,
+               'created_by', (select u.id from auth.users u where u.id = (g->>'created_by')::uuid)))).*
+      from jsonb_array_elements(p->'costos_fijos') g
+      left join _m_suc ms on ms.viejo = (g->>'sucursal_id')::uuid
+      where g->>'sucursal_id' is null or ms.nuevo is not null
+      on conflict do nothing;
+    get diagnostics n_gas = row_count;
+
+    r := jsonb_build_object(
+      'agregados', jsonb_build_object('sucursales', n_suc, 'proveedores', n_prov, 'tributos', n_trib,
+                                      'gastos_conceptos', n_conc, 'comprobantes', n_comp,
+                                      'ventas_diarias', n_ven, 'costos_fijos', n_gas),
+      'en_copia', jsonb_build_object('sucursales', jsonb_array_length(p->'sucursales'),
+                                     'proveedores', jsonb_array_length(p->'proveedores'),
+                                     'tributos', jsonb_array_length(p->'tributos'),
+                                     'gastos_conceptos', jsonb_array_length(p->'gastos_conceptos'),
+                                     'comprobantes', jsonb_array_length(p->'comprobantes'),
+                                     'ventas_diarias', jsonb_array_length(p->'ventas_diarias'),
+                                     'costos_fijos', jsonb_array_length(p->'costos_fijos')),
+      'simulado', p_simular);
+
+    -- Vista previa: se deshace todo lo de este bloque (los números ya quedaron en r)
+    if p_simular then raise exception using errcode = 'FRSIM', message = 'simulacion'; end if;
+  exception when sqlstate 'FRSIM' then
+    null;
+  end;
+  return r;
+end;
+$$;
+revoke execute on function public.restaurar_respaldo(jsonb, boolean) from public, anon;
+grant execute on function public.restaurar_respaldo(jsonb, boolean) to authenticated;
+
+-- =====================================================================
+-- DESPUÉS DE CREAR LOS USUARIOS (Authentication > Users > Add user),
+-- asignales rol, sucursal y sigla. Reemplazá los emails y ejecutá:
+-- =====================================================================
+-- update public.perfiles set rol = 'admin'
+--   where email = 'admin@ejemplo.com';
+--
+-- Gerente (necesita también sucursal_id):
+-- update public.perfiles set rol = 'gerente'
+--   where email = 'gerente@ejemplo.com';
+--
+-- update public.perfiles
+--   set sucursal_id = (select id from public.sucursales where nombre = 'Farmacia Argus 1')
+--   where email = 'argus1@ejemplo.com';
+--
+-- update public.perfiles
+--   set sucursal_id = (select id from public.sucursales where nombre = 'Farmacia Argus 2')
+--   where email = 'argus2@ejemplo.com';
+--
+-- Sigla que queda en cada comprobante que carga (admin = AD; el resto, lo que va antes de la @):
+-- update public.perfiles
+--   set sigla = case when rol = 'admin' then 'AD' else upper(split_part(email, '@', 1)) end
+--   where sigla is null;
