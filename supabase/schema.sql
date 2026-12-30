@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Facturero — esquema de base de datos para Supabase
 -- Pegar completo en: Supabase Dashboard > SQL Editor > New query > Run
--- Incluye todas las migraciones de supabase/migrations (hasta la 018): con este archivo alcanza.
+-- Incluye todas las migraciones de supabase/migrations: con este archivo alcanza.
 -- Se puede ejecutar más de una vez: si la base ya está al día, no cambia nada; si es de una
 -- versión anterior, la actualiza. Los datos iniciales se cargan una sola vez.
 -- Al agregar una migración nueva, sumar acá también su versión final.
@@ -732,7 +732,7 @@ $$;
 grant execute on function public.mis_gastos_generales(date, date) to authenticated;
 
 -- ---------------------------------------------------------------------
--- Copia de respaldo y restauración (migración 018)
+-- Copia de respaldo y restauración (migraciones 018 y 020)
 -- ---------------------------------------------------------------------
 -- Todos los datos (sin usuarios ni contraseñas). Solo admin o la clave secreta del respaldo automático.
 create or replace function public.respaldo_datos()
@@ -848,13 +848,19 @@ begin
       on conflict do nothing;
     get diagnostics n_comp = row_count;
 
-    -- Ventas
+    -- Ventas: se restauran por día completo. Si ese día de esa sucursal ya tiene ventas en la base, no se toca
+    -- (si no, lo cargado a mano se sumaría al PDF). Si la propia copia trae las dos cosas, vale el PDF.
     insert into public.ventas_diarias
       select (jsonb_populate_record(null::public.ventas_diarias, v || jsonb_build_object(
                'sucursal_id', ms.nuevo,
                'created_by', (select u.id from auth.users u where u.id = (v->>'created_by')::uuid)))).*
       from jsonb_array_elements(p->'ventas_diarias') v
       join _m_suc ms on ms.viejo = (v->>'sucursal_id')::uuid
+      where (ms.nuevo, (v->>'fecha')::date) not in (select d.sucursal_id, d.fecha from public.ventas_diarias d)
+        and not (v->>'origen' = 'manual'
+                 and (v->>'sucursal_id', v->>'fecha') in
+                     (select x->>'sucursal_id', x->>'fecha'
+                      from jsonb_array_elements(p->'ventas_diarias') x where x->>'origen' = 'pdf'))
       on conflict do nothing;
     get diagnostics n_ven = row_count;
 
