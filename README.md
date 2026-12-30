@@ -5,9 +5,10 @@ Carga de comprobantes de compra (facturado / no facturado) para las sucursales d
 ## Puesta en marcha
 
 1. **Base de datos:** en Supabase → SQL Editor, pegar y ejecutar [`supabase/schema.sql`](supabase/schema.sql).
+   Ya incluye todas las migraciones. Se puede repetir: en una base al día no cambia nada y en una anterior la actualiza.
 2. **Usuarios:** Authentication → Users → *Add user* (uno por sucursal + uno admin, con "Auto Confirm").
    Desactivar el registro público en Authentication → Sign In / Providers → *Allow new users to sign up*.
-3. **Roles:** ejecutar los `update public.perfiles ...` del final de `schema.sql` con los emails reales.
+3. **Roles, sucursal y sigla:** ejecutar los `update public.perfiles ...` del final de `schema.sql` con los emails reales.
 4. **Variables:** completar `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` en `.env`.
 5. **Correr la app:**
    ```bash
