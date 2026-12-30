@@ -551,22 +551,26 @@ body[data-mode="NOTA_CREDITO"]{--fondo:var(--danger-bg); --ficha-acento:var(--da
 .quedo-aviso{margin-top:12px; font-size:12.5px; color:var(--muted);}
 @media (max-width:480px){ .quedo-num{font-size:34px;} .quedo-cuenta{gap:8px;} }
 
-/* Subir, columna 3: "Cargados hoy" y "Últimos 7 días" plegados; cada día es un renglón que baja su lista */
-.pleg-t small{font-size:12px; font-weight:500; color:var(--muted); margin-left:4px;}
-.hist7-dia{display:flex; align-items:center; gap:10px; width:100%; padding:10px 4px; border:0; border-top:1px solid var(--line); background:none; color:var(--ink); font-size:13.5px; font-weight:600; text-align:left;}
-.hist7-dia:first-child{border-top:0;}
-.hist7-dia::before{content:"▸"; color:var(--muted); font-size:12px; transition:transform .15s;}
-.hist7-dia.active::before{transform:rotate(90deg);}
-.hist7-dia:hover{background:color-mix(in srgb, var(--accent) 6%, transparent);}
-.hist7-dia span{flex:1;}
-.hist7-dia small{font-size:13px; color:var(--facturado); font-weight:700;}
-.hist7-dia.vacio, .hist7-dia.vacio small{color:var(--muted); font-weight:500;}
-.hist7-det{padding:0 4px 10px 26px;}
-.hist7-fila{padding:6px 0;}
-.hist7-fila .prov-nom{font-size:13.5px;}
-.hist7-nums{display:flex; flex-wrap:wrap; gap:2px 16px; margin-top:2px; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums;}
-.hist7-msg{padding:6px 0; font-size:13px; color:var(--muted);}
-.hist7-msg.err{color:var(--danger);}
-.hist7-pie{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:6px; font-size:12.5px; color:var(--muted);}
-#hoyList > .hoy-wrap{padding:2px 0; border:0;}
-#hoyList > .empty-state{border:0; padding:12px 0 !important;}
+/* Subir, columna 3: una sola lista, un día a la vez */
+.yc{background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 18px 12px;}
+.yc-nav{display:flex; align-items:center; justify-content:space-between; padding:6px 0 10px; border-bottom:1px solid var(--line); text-align:center;}
+.yc-nav b{font-size:17px;} .yc-nav span{color:var(--muted); font-size:14px;}
+.yc-nav button{width:42px; height:38px; border:0; border-radius:6px; background:none; color:var(--ink); font-size:26px; line-height:1;}
+.yc-nav button:hover:not(:disabled){background:var(--paper);} .yc-nav button:disabled{opacity:.2; cursor:default;}
+.yc-fila{display:flex; align-items:flex-start; gap:12px; padding:12px 0;}
+.yc-fila + .yc-fila{border-top:1px solid color-mix(in srgb, var(--line) 45%, transparent);}
+.yc-izq{flex:1; min-width:0; font-size:14.5px;}
+.yc-num{margin-top:3px; font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums;}
+.yc-suc{margin-left:8px; font-size:12px; color:var(--muted);}
+.yc-nc{color:var(--danger); font-size:12.5px;}
+.yc-imp{font-size:14.5px; font-variant-numeric:tabular-nums; white-space:nowrap;}
+.yc-acc{display:flex; gap:2px;}
+.yc-acc button{width:28px; height:26px; border:0; border-radius:5px; background:none; color:var(--muted); font-size:14px; line-height:1;}
+.yc-acc button:hover{background:var(--paper); color:var(--ink);}
+.yc-msg{padding:16px 0; font-size:13.5px; color:var(--muted);} .yc-msg.err{color:var(--danger);}
+.yc-pie{display:flex; flex-wrap:wrap; gap:6px 20px; padding-top:10px; border-top:1px solid var(--line); font-size:13.5px;}
+.yc-preg{display:block; margin:10px 0 8px; font-size:17px; font-weight:700;}
+.yc-inp{width:100%; padding:12px; border:1.5px solid var(--ink); border-radius:6px; background:var(--panel); color:var(--ink); font-size:16px;}
+.yc-res{margin-top:10px; padding:10px 12px; border-radius:6px; font-size:14px; line-height:1.55;}
+.yc-res.si{background:var(--facturado-bg); color:var(--facturado);} .yc-res.no{background:var(--paper);}
+.yc-sub{margin-top:18px; padding-bottom:4px; font-size:13px; color:var(--muted); font-weight:600;}
