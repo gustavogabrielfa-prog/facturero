@@ -28,7 +28,7 @@ Los permisos los aplica la base (RLS), no solo la interfaz.
 
 ## Historial de 7 días
 
-En la página de inicio (**Subir**) todos los usuarios ven los últimos 7 días y, al tocar uno, qué facturas y notas de crédito ya están cargadas: proveedor y número, sin importes.
+En la página de inicio (**Subir**), columna "Ya cargados", todos los usuarios pueden desplegar los últimos 7 días y, al tocar uno, ver qué facturas y notas de crédito ya están cargadas: proveedor y número, sin importes.
 Carga y gerente ven su sucursal; el administrador, todas. Requiere la migración [`019_historial_7_dias.sql`](supabase/migrations/019_historial_7_dias.sql).
 
 ## Publicación

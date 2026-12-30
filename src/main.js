@@ -606,8 +606,6 @@ function pageSubir() {
     ? `<h1 class="serif">Corregir comprobante</h1><p>Cambiá lo que haga falta y guardá. El comprobante se actualiza, no se duplica.</p>`
     : `<h1 class="serif">Subir comprobante</h1><p>Cargá los datos del comprobante — sin adjuntar archivos.</p>`}</div>
 
-  <section class="hist7" id="hist7" aria-label="Facturas y notas de crédito de los últimos 7 días"></section>
-
   <div class="trip trip3">
   <section class="trip-col fija">
   <div class="trip-h">1 · Comprobante</div>
@@ -670,8 +668,9 @@ function pageSubir() {
   </section>
 
   <section class="trip-col">
-  <div class="trip-h">3 · Cargados hoy</div>
-  <div id="hoyList"><div class="loading">Cargando…</div></div>
+  <div class="trip-h">3 · Ya cargados</div>
+  ${plegable("sub-hoy", "Cargados hoy", `<div id="hoyList"><div class="loading">Cargando…</div></div>`, { resumen: `<span id="hoyN"></span>` })}
+  ${plegable("sub-hist", "Últimos 7 días <small>por fecha de la factura</small>", `<div id="hist7"></div>`, { resumen: `<span id="histN"></span>` })}
   </section>
   </div>
   `;
@@ -707,6 +706,7 @@ function tablaComprobantes(list, { conHora = false, delAttr = "data-del", iconos
 function renderHoy() {
   const el = document.getElementById("hoyList");
   if (!el) return;
+  document.getElementById("hoyN").textContent = hoy.length || "Ninguno";   // se ve aun con la lista cerrada
   if (!hoy.length) {
     el.innerHTML = `<div class="empty-state panel" style="padding:26px 20px;">Todavía no se cargaron comprobantes hoy${esAdmin() ? "" : " en esta sucursal"}.<br>Se reinicia todos los días a las 00:00.</div>`;
     return;
@@ -727,22 +727,22 @@ function ultimos7() {
   });
 }
 
-/** Tira con los 7 días; al tocar uno se despliega qué hay cargado de cada proveedor (solo el número). No toca el formulario. */
+/** Un renglón por día, todos cerrados; al tocar uno baja lo que hay cargado de cada proveedor (solo el número). No toca el formulario. */
 function renderHist() {
   const el = document.getElementById("hist7");
   if (!el) return;
   const dias = ultimos7();
   if (!dias.includes(histDia)) histDia = "";
-  const titulo = `<div class="hist7-h">Facturas y notas de crédito de los últimos 7 días <small>por fecha del comprobante · tocá un día para ver cuáles ya están cargadas</small></div>`;
-  if (!histLoaded) { el.innerHTML = titulo + `<div class="hist7-msg">Cargando…</div>`; return; }
-  if (histError) { el.innerHTML = titulo + `<div class="hist7-msg err">${esc(histError)}</div>`; return; }
-  const nombreDia = (iso, i) => i === 0 ? "Hoy" : i === 1 ? "Ayer" : ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"][new Date(iso + "T00:00:00").getDay()];
+  document.getElementById("histN").textContent = histLoaded && !histError ? hist.filter((c) => dias.includes(c.fecha)).length || "Ninguno" : "";
+  if (!histLoaded) { el.innerHTML = `<div class="hist7-msg">Cargando…</div>`; return; }
+  if (histError) { el.innerHTML = `<div class="hist7-msg err">${esc(histError)}</div>`; return; }
+  const nombreDia = (iso, i) => i === 0 ? "Hoy" : i === 1 ? "Ayer" : ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"][new Date(iso + "T00:00:00").getDay()];
   const foco = el.contains(document.activeElement) ? document.activeElement.dataset.hdia : "";
-  el.innerHTML = titulo + `<div class="hist7-dias">${dias.map((iso, i) => {
-    const n = hist.filter((c) => c.fecha === iso).length;
-    return `<button type="button" data-hdia="${iso}" class="${iso === histDia ? "active" : ""}${n ? "" : " vacio"}" aria-expanded="${iso === histDia}">
-      <b>${nombreDia(iso, i)} ${iso.slice(8, 10)}/${iso.slice(5, 7)}</b><small>${n ? `${n} cargada${n === 1 ? "" : "s"}` : "Ninguna"}</small></button>`;
-  }).join("")}</div>${histDia ? histDetalle(histDia) : ""}`;
+  el.innerHTML = dias.map((iso, i) => {
+    const n = hist.filter((c) => c.fecha === iso).length, abierto = iso === histDia;
+    return `<button type="button" class="hist7-dia${abierto ? " active" : ""}${n ? "" : " vacio"}" data-hdia="${iso}" aria-expanded="${abierto}">
+      <span>${nombreDia(iso, i)} ${iso.slice(8, 10)}/${iso.slice(5, 7)}</span><small>${n || "Ninguno"}</small></button>${abierto ? histDetalle(iso) : ""}`;
+  }).join("");
   el.querySelectorAll("[data-hdia]").forEach((b) => b.addEventListener("click", () => {
     histDia = histDia === b.dataset.hdia ? "" : b.dataset.hdia;
     renderHist();
@@ -760,7 +760,7 @@ function histDetalle(iso) {
       <div class="hist7-nums">${g.sort((a, b) => a.numero.localeCompare(b.numero)).map((c) => `<span>N° ${esc(c.numero)}${c.tipo === "NOTA_CREDITO" ? ` <span class="nc-tag">Nota de crédito</span>` : ""}</span>`).join("")}</div></div>`).join("");
   return `<div class="hist7-det">
     <div class="hist7-lista">${filas || `<div class="hist7-msg">No hay facturas ni notas de crédito cargadas con fecha ${fmtDate(iso)}${esAdmin() ? "" : " en esta sucursal"}.</div>`}</div>
-    ${editId ? "" : `<div class="hist7-pie"><span>¿Falta alguna?</span><button type="button" class="btn small" data-hcargar="FACTURA">+ Cargar factura del ${iso.slice(8, 10)}/${iso.slice(5, 7)}</button><button type="button" class="btn secondary small" data-hcargar="NOTA_CREDITO">+ Cargar nota de crédito</button></div>`}
+    ${editId ? "" : `<div class="hist7-pie"><span>¿Falta alguna?</span><button type="button" class="btn secondary small" data-hcargar="FACTURA">+ Factura</button><button type="button" class="btn secondary small" data-hcargar="NOTA_CREDITO">+ Nota de crédito</button></div>`}
   </div>`;
 }
 
