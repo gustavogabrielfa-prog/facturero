@@ -44,11 +44,11 @@ let periodGranularity = "mes";
 let hoy = [];
 let hoyLoaded = false;
 let hoyDia = todayISO();   // si cambia (pasó la medianoche), se vacía
-// Historial de 7 días (Subir): qué comprobantes ya están cargados, por fecha del comprobante y sin importes
+// Historial de 7 días (Subir): qué se cargó cada día, sin importes
 let hist = [];
 let histLoaded = false;
 let histError = "";
-let histDia = "";          // día abierto (ISO); "" = todos cerrados
+let histMas = false;       // "Ver días anteriores" abierto
 let histSeq = 0;
 let provFilter = "todos";
 let busqueda = "";          // N° de comprobante, proveedor o importe a buscar (en todas las fechas)
@@ -229,17 +229,17 @@ async function loadHoy() {
   } catch (e) { toast(errorMsg(e)); }
 }
 
-/** Comprobantes con fecha de los últimos 7 días. Viene de una función de la base que no devuelve importes (SQL 019). */
+/** Lo cargado en los últimos 7 días. Viene de una función de la base que no devuelve importes (SQL 021). */
 async function loadHist() {
   const seq = ++histSeq;
   try {
-    const rows = await fetchAll(() => sb.rpc("historial_7_dias").order("fecha", { ascending: false }).order("id"));
+    const rows = await fetchAll(() => sb.rpc("cargados_7_dias").order("dia", { ascending: false }).order("id"));
     if (seq !== histSeq) return;
     hist = rows; histError = "";
   } catch (e) {
     if (seq !== histSeq) return;
     hist = [];
-    histError = e.code === "PGRST202" ? "Falta activar el historial en la base: ejecutar 019_historial_7_dias.sql en Supabase." : "No se pudo cargar el historial. " + errorMsg(e);
+    histError = e.code === "PGRST202" ? "Falta activar el historial en la base: ejecutar 021_cargados_7_dias.sql en Supabase." : "No se pudo cargar el historial. " + errorMsg(e);
   }
   histLoaded = true;
   renderHist();
@@ -299,7 +299,7 @@ async function onSession(session) {
     comprobantes = []; listLoaded = false; draft = null; editId = null; ultimoProveedorId = ""; ultimaFecha = ""; ventasLibro = null; ventasPV = {}; ventasDetectada = null; ventasSucursal = "";
     ventasHist = { ...ventasHist, rows: null, todas: null, compras: null, error: "" }; ventasManual = { ...ventasManual, sucursal: "", blanco: "", negro: "", iva: "" };
     busqueda = ""; busqResultados = null; arcaFilas = null; arcaRes = null; arcaComps = [];
-    hoy = []; hoyLoaded = false; hist = []; histLoaded = false; histError = ""; histDia = ""; histSeq++; clearTimeout(medianocheTimer);
+    hoy = []; hoyLoaded = false; hist = []; histLoaded = false; histError = ""; histMas = false; histSeq++; clearTimeout(medianocheTimer);
     render(); return;
   }
   if (prevUser === session.user.id && state.perfil) return; // refresh de token
@@ -669,8 +669,7 @@ function pageSubir() {
 
   <section class="trip-col">
   <div class="trip-h">3 · Ya cargados</div>
-  ${plegable("sub-hoy", "Cargados hoy", `<div id="hoyList"><div class="loading">Cargando…</div></div>`, { resumen: `<span id="hoyN"></span>` })}
-  ${plegable("sub-hist", "Últimos 7 días <small>por fecha de la factura</small>", `<div id="hist7"></div>`, { resumen: `<span id="histN"></span>` })}
+  <div id="cargados"></div>
   </section>
   </div>
   `;
@@ -702,22 +701,6 @@ function tablaComprobantes(list, { conHora = false, delAttr = "data-del", iconos
   </table></div>`;
 }
 
-/** Pinta solo la lista del día, sin re-renderizar el formulario (no pisa lo que se está tipeando). */
-function renderHoy() {
-  const el = document.getElementById("hoyList");
-  if (!el) return;
-  document.getElementById("hoyN").textContent = hoy.length || "Ninguno";   // se ve aun con la lista cerrada
-  if (!hoy.length) {
-    el.innerHTML = `<div class="empty-state panel" style="padding:26px 20px;">Todavía no se cargaron comprobantes hoy${esAdmin() ? "" : " en esta sucursal"}.<br>Se reinicia todos los días a las 00:00.</div>`;
-    return;
-  }
-  el.innerHTML = tablaComprobantes(hoy, { conHora: true, delAttr: "data-delhoy", iconos: true });   // sin suma del día
-  el.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => corregirComprobante(b.dataset.edit)));
-  el.querySelectorAll("[data-delhoy]").forEach((b) => b.addEventListener("click", async () => {
-    if (await eliminarComprobante(b.dataset.delhoy)) { listLoaded = false; render(); }
-  }));
-}
-
 /** Los últimos 7 días, de hoy hacia atrás (ISO). */
 function ultimos7() {
   const [a, m, d] = todayISO().split("-").map(Number);
@@ -727,52 +710,56 @@ function ultimos7() {
   });
 }
 
-/** Un renglón por día, todos cerrados; al tocar uno baja lo que hay cargado de cada proveedor (solo el número). No toca el formulario. */
-function renderHist() {
-  const el = document.getElementById("hist7");
-  if (!el) return;
+const nombreDia = (iso, i) => (i === 0 ? "hoy" : i === 1 ? "ayer" : "el " + ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][new Date(iso + "T00:00:00").getDay()]);
+const diaMes = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+const sucTexto = (id) => (esAdmin() ? `<span class="yc-suc">${esc(sucursalNombre(id).replace(/^Farmacia\s+/i, ""))}</span>` : "");
+/** Número y de qué día es la factura (o la nota de crédito). */
+const numFecha = (c) => `<div class="yc-num">${esc(c.numero)}<span class="yc-fecha${c.tipo === "NOTA_CREDITO" ? " nc" : ""}">${c.tipo === "NOTA_CREDITO" ? "nota de crédito" : "factura"} del <b>${diaMes(c.fecha)}</b></span></div>`;
+
+/** Lo cargado hoy: el único lugar de esta columna con importes. */
+function listaHoy() {
+  if (!hoyLoaded) return `<div class="yc-msg">Cargando…</div>`;
+  if (!hoy.length) return `<div class="yc-msg">Todavía no se cargó nada hoy.</div>`;
+  return hoy.map((c) => `<div class="yc-fila"><div class="yc-izq"><b>${esc(proveedorNombre(c.proveedor_id))}</b>${sucTexto(c.sucursal_id)}${numFecha(c)}</div>
+    <div class="yc-imp">${fmtMoney(signo(c) * (Number(c.monto) || 0))}</div>
+    ${puedeCorregir() ? `<div class="yc-acc"><button type="button" data-edit="${c.id}" title="Corregir" aria-label="Corregir">✎</button><button type="button" data-delhoy="${c.id}" title="Eliminar" aria-label="Eliminar">✕</button></div>` : ""}</div>`).join("");
+}
+
+/** Lo cargado otro día: proveedor, números y fecha de cada factura, sin importes. */
+function listaDia(iso) {
+  if (!histLoaded) return `<div class="yc-msg">Cargando…</div>`;
+  if (histError) return `<div class="yc-msg err">${esc(histError)}</div>`;
+  const grupos = {};
+  for (const c of hist) if (c.dia === iso) (grupos[c.proveedor_id + "|" + c.sucursal_id] ||= []).push(c);
+  return Object.values(grupos)
+    .sort((a, b) => proveedorNombre(a[0].proveedor_id).localeCompare(proveedorNombre(b[0].proveedor_id)))
+    .map((g) => `<div class="yc-fila"><div class="yc-izq"><b>${esc(proveedorNombre(g[0].proveedor_id))}</b>${sucTexto(g[0].sucursal_id)}
+      ${g.sort((a, b) => a.numero.localeCompare(b.numero)).map((c) => numFecha(c)).join("")}</div></div>`).join("")
+    || `<div class="yc-msg">No se cargó nada.</div>`;
+}
+
+/** Hoy y ayer siempre a la vista; los 5 días anteriores, con un solo toque (sin los días en que no se cargó nada). */
+function vistaDias() {
   const dias = ultimos7();
-  if (!dias.includes(histDia)) histDia = "";
-  document.getElementById("histN").textContent = histLoaded && !histError ? hist.filter((c) => dias.includes(c.fecha)).length || "Ninguno" : "";
-  if (!histLoaded) { el.innerHTML = `<div class="hist7-msg">Cargando…</div>`; return; }
-  if (histError) { el.innerHTML = `<div class="hist7-msg err">${esc(histError)}</div>`; return; }
-  const nombreDia = (iso, i) => i === 0 ? "Hoy" : i === 1 ? "Ayer" : ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"][new Date(iso + "T00:00:00").getDay()];
-  const foco = el.contains(document.activeElement) ? document.activeElement.dataset.hdia : "";
-  el.innerHTML = dias.map((iso, i) => {
-    const n = hist.filter((c) => c.fecha === iso).length, abierto = iso === histDia;
-    return `<button type="button" class="hist7-dia${abierto ? " active" : ""}${n ? "" : " vacio"}" data-hdia="${iso}" aria-expanded="${abierto}">
-      <span>${nombreDia(iso, i)} ${iso.slice(8, 10)}/${iso.slice(5, 7)}</span><small>${n || "Ninguno"}</small></button>${abierto ? histDetalle(iso) : ""}`;
-  }).join("");
-  el.querySelectorAll("[data-hdia]").forEach((b) => b.addEventListener("click", () => {
-    histDia = histDia === b.dataset.hdia ? "" : b.dataset.hdia;
-    renderHist();
+  const bloque = (iso, i) => `<section class="yc"><h3>Cargado ${nombreDia(iso, i)} <span>${diaMes(iso)}</span></h3>${i === 0 ? listaHoy() : listaDia(iso)}</section>`;
+  const antes = dias.map((iso, i) => [iso, i]).slice(2).filter(([iso]) => hist.some((c) => c.dia === iso));
+  return bloque(dias[0], 0) + bloque(dias[1], 1)
+    + (histMas ? antes.map(([iso, i]) => bloque(iso, i)).join("") : "")
+    + (antes.length ? `<button type="button" class="yc-mas" id="ycMas" aria-expanded="${histMas}">${histMas ? "Ocultar días anteriores" : "Ver días anteriores"}</button>` : "");
+}
+
+/** Columna 3. No toca el formulario (no pisa lo que se está tipeando). */
+function renderHist() {
+  const el = document.getElementById("cargados");
+  if (!el) return;
+  el.innerHTML = vistaDias();
+  document.getElementById("ycMas")?.addEventListener("click", () => { histMas = !histMas; renderHist(); document.getElementById("ycMas")?.focus({ preventScroll: true }); });
+  el.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => corregirComprobante(b.dataset.edit)));
+  el.querySelectorAll("[data-delhoy]").forEach((b) => b.addEventListener("click", async () => {
+    if (await eliminarComprobante(b.dataset.delhoy)) { listLoaded = false; render(); }
   }));
-  el.querySelectorAll("[data-hcargar]").forEach((b) => b.addEventListener("click", () => cargarDelDia(histDia, b.dataset.hcargar)));
-  if (foco) el.querySelector(`[data-hdia="${foco}"]`)?.focus();
 }
-
-function histDetalle(iso) {
-  const grupos = {};   // por proveedor (y sucursal, que solo cambia para el admin)
-  for (const c of hist) if (c.fecha === iso) (grupos[c.proveedor_id + "|" + c.sucursal_id] ||= []).push(c);
-  const filas = Object.values(grupos)
-    .sort((a, b) => proveedorNombre(a[0].proveedor_id).localeCompare(proveedorNombre(b[0].proveedor_id)) || sucursalNombre(a[0].sucursal_id).localeCompare(sucursalNombre(b[0].sucursal_id)))
-    .map((g) => `<div class="hist7-fila"><div><span class="prov-nom">${esc(proveedorNombre(g[0].proveedor_id))}</span>${esAdmin() ? " " + sucursalTag(g[0].sucursal_id) : ""}</div>
-      <div class="hist7-nums">${g.sort((a, b) => a.numero.localeCompare(b.numero)).map((c) => `<span>N° ${esc(c.numero)}${c.tipo === "NOTA_CREDITO" ? ` <span class="nc-tag">Nota de crédito</span>` : ""}</span>`).join("")}</div></div>`).join("");
-  return `<div class="hist7-det">
-    <div class="hist7-lista">${filas || `<div class="hist7-msg">No hay facturas ni notas de crédito cargadas con fecha ${fmtDate(iso)}${esAdmin() ? "" : " en esta sucursal"}.</div>`}</div>
-    ${editId ? "" : `<div class="hist7-pie"><span>¿Falta alguna?</span><button type="button" class="btn secondary small" data-hcargar="FACTURA">+ Factura</button><button type="button" class="btn secondary small" data-hcargar="NOTA_CREDITO">+ Nota de crédito</button></div>`}
-  </div>`;
-}
-
-/** Deja el formulario con esa fecha y tipo (sin perder lo que ya se escribió) y el cursor en el número. */
-function cargarDelDia(iso, tipo) {
-  syncDraft();
-  draft.fecha = iso; draft.tipo = tipo;
-  render();
-  const n = document.getElementById("f_numero");
-  n?.scrollIntoView({ block: "center" });
-  n?.focus({ preventScroll: true });
-}
+const renderHoy = renderHist;   // lo de hoy y los otros días comparten el cuadro
 
 function syncDraft() {
   if (route !== "subir" || !draft) return;
