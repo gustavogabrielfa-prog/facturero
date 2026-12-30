@@ -1157,10 +1157,11 @@ async function importarBackup(file) {
   // 1) Proveedores: id viejo -> id nuevo (match por CUIT o nombre)
   const provMap = {};
   for (const p of incoming.proveedores) {
-    const found = state.proveedores.find((x) => (p.cuit && norm(x.cuit) === norm(p.cuit)) || x.nombre.trim().toLowerCase() === String(p.nombre).trim().toLowerCase());
+    if (!String(p.nombre || "").trim()) continue;   // sin nombre no se puede crear: sus comprobantes salen como omitidos
+    const cuit = norm(p.cuit).length === 11 ? cuitTexto(p.cuit) : null;   // la base solo acepta XX-XXXXXXXX-X
+    const found = state.proveedores.find((x) => (cuit && norm(x.cuit) === norm(cuit)) || x.nombre.trim().toLowerCase() === String(p.nombre).trim().toLowerCase());
     if (found) { provMap[p.id] = found.id; continue; }
-    let { data, error } = await sb.from("proveedores").insert({ nombre: p.nombre, cuit: p.cuit || null }).select().single();
-    if (error?.code === "23514") ({ data, error } = await sb.from("proveedores").insert({ nombre: p.nombre, cuit: null }).select().single());
+    const { data, error } = await sb.from("proveedores").insert({ nombre: p.nombre, cuit }).select().single();
     if (error) { toast(`Error con el proveedor "${p.nombre}": ${errorMsg(error, "proveedor")}`); return; }
     state.proveedores.push(data); provMap[p.id] = data.id;
   }
@@ -1178,31 +1179,47 @@ async function importarBackup(file) {
     return s.id;
   };
 
-  // 3) Comprobantes
-  const rows = []; let omitidos = 0;
+  // 3) Comprobantes. Repetido = mismo proveedor, grupo, tipo y número (sin guiones ni ceros), igual que al cargar a mano.
+  //    Los que la base rechazaría se omiten y se avisan: uno solo haría fallar a todo el grupo.
+  const IMPORTES = ["monto", "iva21", "iva105", "iva27", "iva5", "iva25", "iibb"];
+  const clave = (c) => [c.proveedor_id, c.grupo, c.tipo || "FACTURA", numeroNorm(c.numero)].join("|");
+  const fechaOk = (f) => /^\d{4}-\d{2}-\d{2}$/.test(f) && !isNaN(new Date(f + "T00:00:00Z")) && new Date(f + "T00:00:00Z").toISOString().slice(0, 10) === f;
+  const rows = [], omitidos = []; let repetidos = 0, agregados = 0;
   try {
+    const vistos = new Set((await fetchAll(() => sb.from("comprobantes").select("id, proveedor_id, grupo, tipo, numero").order("id"))).map(clave));
     for (const c of incoming.comprobantes) {
-      const sucursal_id = await sucId(c.sucursal);
-      const proveedor_id = provMap[c.proveedorId];
-      if (!sucursal_id || !proveedor_id || !c.numero) { omitidos++; continue; }
-      rows.push({
-        sucursal_id, proveedor_id, grupo: c.grupo === "NO_FACTURADO" ? "NO_FACTURADO" : "FACTURADO",
-        fecha: c.fecha, numero: String(c.numero).trim(), monto: Math.max(0, Number(c.monto) || 0),
-        iva21: Number(c.iva21) || 0, iva105: Number(c.iva105) || 0, iva27: Number(c.iva27) || 0,
-        iva5: Number(c.iva5) || 0, iva25: Number(c.iva25) || 0, iibb: Number(c.iibb) || 0,
-        notas: c.notas || null,
-        ...(c.createdAt ? { created_at: new Date(c.createdAt).toISOString() } : {}),
-      });
+      const numero = String(c.numero ?? "").trim(), proveedor_id = provMap[c.proveedorId];
+      const importes = Object.fromEntries(IMPORTES.map((k) => [k, Number(c[k]) || 0]));
+      const motivo = !numero ? "sin número" : !proveedor_id ? "sin proveedor" : !String(c.sucursal || "").trim() ? "sin sucursal"
+        : !fechaOk(c.fecha) ? "fecha inválida" : c.fecha > todayISO() ? "fecha posterior a hoy"
+        : IMPORTES.some((k) => importes[k] < 0) ? "importe negativo" : "";
+      if (motivo) { omitidos.push(`${numero || "—"} (${motivo})`); continue; }
+      const row = { proveedor_id, grupo: c.grupo === "NO_FACTURADO" ? "NO_FACTURADO" : "FACTURADO", tipo: "FACTURA", fecha: c.fecha, numero, ...importes, notas: c.notas || null };
+      if (vistos.has(clave(row))) { repetidos++; continue; }
+      vistos.add(clave(row));
+      const alta = new Date(c.createdAt || NaN);
+      if (!isNaN(alta)) row.created_at = alta.toISOString();
+      row.sucursal_id = await sucId(c.sucursal);
+      rows.push(row);
     }
     for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await sb.from("comprobantes")
-        .upsert(rows.slice(i, i + 500), { onConflict: "proveedor_id,grupo,numero", ignoreDuplicates: true });
+      // defaultToNull: false -> las filas sin created_at toman la fecha de hoy en vez de null
+      const { data, error } = await sb.from("comprobantes")
+        .upsert(rows.slice(i, i + 500), { onConflict: "proveedor_id,grupo,tipo,numero", ignoreDuplicates: true, defaultToNull: false }).select("id");
       if (error) throw error;
+      agregados += data.length;
     }
-  } catch (e) { toast(errorMsg(e)); return; }
+  } catch (e) {
+    await dialogo(`La importación se cortó (${errorMsg(e).replace(/\.$/, "")}). Se agregaron ${agregados} de ${rows.length} comprobantes. Podés volver a importar el mismo archivo: lo ya cargado no se duplica.`, { aceptar: "Entendido" });
+    listLoaded = false; render(); return;
+  }
 
-  toast(`Importación lista: ${rows.length} procesados${omitidos ? `, ${omitidos} omitidos (sin sucursal o proveedor)` : ""}.`);
+  repetidos += rows.length - agregados;
+  const resumen = `Importación lista: ${agregados} comprobantes agregados${repetidos ? `, ${repetidos} repetidos que no se tocaron` : ""}`;
   listLoaded = false; render();
+  if (!omitidos.length) { toast(resumen + "."); return; }
+  const ver = omitidos.slice(0, 10).join(", ") + (omitidos.length > 10 ? ` y ${omitidos.length - 10} más` : "");
+  await dialogo(`${resumen}. No se pudieron importar ${omitidos.length}: ${ver}.`, { aceptar: "Entendido" });
 }
 
 /* ---------- PROVEEDORES ---------- */
@@ -2512,7 +2529,7 @@ function wirePage() {
     }));
     const input = document.getElementById("importFile");
     on("btnImport", "click", () => input.click());
-    input?.addEventListener("change", (e) => { const f = e.target.files[0]; if (f) importarBackup(f); });
+    input?.addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importarBackup(f); });
   }
 
   if (route === "copias") {
